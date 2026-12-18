@@ -1,0 +1,129 @@
+# Hledač práce (JobScout)
+
+Android aplikace, která pravidelně prochází pracovní portály, vyřadí nabídky, které neodpovídají vašim kritériím, a nové shody uloží do přehledného seznamu. Běží celá v telefonu: nemá server, účet, cloud ani sledování. Data (stažené inzeráty, oblíbené, poznámky, nastavení) zůstávají v lokální databázi SQLite.
+
+Projekt vznikl pro konkrétní hledání (administrativa a finance v Brně a Jihomoravském kraji), od verze 0.2 je ale nastavení obecné: každý si může založit vlastní profily hledání s libovolnou lokalitou, oborem a dalšími kritérii.
+
+Aktuální verze: **0.2** (`versionCode = 2`).
+
+## Co aplikace umí (v0.2)
+
+- **Průvodce nastavením** v 8 krocích: *Profil a začátek → Lokalita – kraje a města → Bydliště a dojezd → Home office a kombinace → Obor / typ pozice → Úvazek a jazyk inzerátu → Další kritéria → Shrnutí a uložení*. Při prvním spuštění se otevře sám, později ho lze spustit znovu. Každé dokončení průvodce založí nový profil a existující profily nepřepíše. Na začátku lze vyjít z volitelné šablony (původní nastavení pro Brno, finance na dálku, nebo prázdné hledání).
+- **Uložené typy hledání**: více nezávislých profilů, mezi kterými se přepíná na záložce *Nabídky*. Ve *Nastavení* jde profil přepnout, upravit průvodcem, přejmenovat, duplikovat nebo smazat. Úprava filtrů se týká jen aktivního profilu.
+- **Filtry s vícenásobným výběrem**:
+  - lokalita: všech 14 krajů, libovolná města, nebo celá ČR;
+  - bydliště a okruh v km, vybrané na interaktivní mapě (OpenStreetMap přes Leaflet, knihovna je součástí aplikace, mapové dlaždice se stahují z internetu); vzdálenost se počítá vzorcem Haversine podle souřadnic rozpoznaného města;
+  - Home office: v kanceláři, hybrid, plně na dálku, včetně možnosti povolit s Home office širší oblast;
+  - obor (Administrativa, Finance a účetnictví, IT a vývoj, Obchod a prodej, Marketing, HR a personalistika, Logistika a doprava, Výroba a technika, Zákaznická podpora) a vlastní klíčová slova oboru;
+  - jazyk inzerátu: čeština, angličtina, slovenština, němčina, ostatní;
+  - úvazek: HPP, zkrácený úvazek, IČO, DPP, DPČ, brigáda/stáž;
+  - mzda (minimální částka, povinně uvedená mzda);
+  - směnný provoz a požadavek na řidičský průkaz;
+  - přímý zaměstnavatel vs. personální agentura, s upravitelným blacklistem firem;
+  - vlastní požadovaná a vyloučená slova.
+  
+  Nic není zamčené, výchozí filtry lze kdykoli obnovit.
+- **Čtyři záložky**: *Nabídky*, *Oblíbené* (s vlastními poznámkami), *Portály*, *Nastavení*.
+- **Notifikace**: denní souhrn (výchozí v 8:00), upozornění hned při nové shodě, nebo vypnuto.
+- **Frekvence kontrol**: každé 2, 4, 6 nebo 12 hodin, nebo 1× denně; výchozí je každé 4 hodiny. Kontroly běží na Wi-Fi i mobilních datech, případně jen na Wi-Fi.
+- **Sdílení na Windows přes Wi-Fi**: aplikace umí spustit malý webový server na portu 8080. Na počítači ve stejné síti pak stačí otevřít zobrazenou adresu (např. `http://192.168.x.x:8080`) a prohlížet nabídky, ukládat oblíbené a psát poznámky.
+- **Přihlášení na portály**: Jobs.cz, Prace.cz a LinkedIn se otevírají ve vestavěném WebView, přihlásíte se jednou a aplikace dál používá uložené cookies.
+
+### Podporované portály
+
+| Portál | Výchozí stav | Poznámka |
+|---|---|---|
+| Jobs.cz | zapnuto | přihlášení ve WebView |
+| Prace.cz | zapnuto | přihlášení ve WebView |
+| JenPráce.cz | zapnuto | funguje i bez přihlášení |
+| LinkedIn | zapnuto | přihlášení ve WebView |
+| Indeed.cz | zapnuto | |
+| Jooble | vypnuto | agregátor |
+| Profesia.cz | vypnuto | |
+| Volnamista.cz | vypnuto | databáze Úřadu práce |
+| Práce za rohem | vypnuto | nabídky se překrývají s Jobs.cz a Prace.cz |
+
+Každý portál lze v záložce *Portály* zapnout nebo vypnout.
+
+Aplikace stahuje šetrně, aby portály neblokovaly účet: nejvýš jeden požadavek na portál za 30–60 sekund, náhodné prodlevy, sekvenční čtení. Při odpovědích 429, 503 nebo CAPTCHA zpomalí a při opakovaném blokování portál na čas pozastaví (stav je vidět v záložce *Portály*).
+
+Omezení: parsery portálů čtou HTML stránek a portály své stránky občas mění. Rozpoznání agentur, směn nebo jazyka z textu inzerátu není stoprocentní; nabídku lze kdykoli ručně skrýt.
+
+## Instalace APK
+
+Aplikace není v Google Play, instaluje se z APK souboru.
+
+1. Stáhněte `JobScout-v0.2-debug.apk` do telefonu a otevřete ho.
+2. Pokud se Android zeptá, povolte instalaci z tohoto zdroje (prohlížeč nebo Soubory).
+3. Po instalaci aplikaci spusťte a projděte průvodce nastavením.
+4. V záložce *Portály* se přihlaste na Jobs.cz a Prace.cz (případně LinkedIn), pokud je používáte.
+5. V *Nastavení* povolte notifikace a doporučujeme povolit výjimku z optimalizace baterie (*Spolehlivý běh na pozadí*), jinak může systém pravidelné kontroly a ranní souhrn odkládat. Samsung a Xiaomi mají vlastní omezení na pozadí; podrobnější nastavení pro tyto výrobce je plánované ve verzi 0.3.
+
+Vyžaduje Android 8.0 (API 26) nebo novější.
+
+## Sestavení ze zdrojových kódů
+
+Potřebujete:
+
+- JDK 17,
+- Android SDK s platformou API 34 a build-tools 34.0.0,
+- cestu k SDK v souboru `local.properties` (`sdk.dir=/cesta/k/android-sdk`) nebo v proměnné `ANDROID_HOME`.
+
+Gradle se stáhne sám přes wrapper (Gradle 8.7, Android Gradle Plugin 8.5.2, Kotlin 1.9.24).
+
+```bash
+git clone <adresa repozitáře>
+cd job-scout-android
+./gradlew testDebugUnitTest assembleDebug
+```
+
+APK vznikne v `app/build/outputs/apk/debug/app-debug.apk`. Samotné testy spustíte příkazem `./gradlew testDebugUnitTest`.
+
+Unit testy běží na JVM; test obrazovky *Nabídky* používá Robolectric s nativním vykreslováním. Ve verzi 0.2 prochází 42 testů v šesti třídách: `GenericFiltersProfilesWizardTest`, `JobFilterEngineTest`, `SalaryParserTest`, `AntiBlockPolicyTest`, `PortalHtmlParserTest` a `screenshot/NabidkyScreenshotTest`.
+
+## Struktura projektu
+
+```
+app/src/main/java/cz/jobscout/app/
+  JobScoutApp.kt              inicializace aplikace
+  data/                       repozitář, Room databáze, modely (FilterConfig, SearchProfile, výčty možností)
+  domain/antiblock/           pravidla šetrného stahování, backoff, jistič
+  domain/fetcher/             stahování portálů (OkHttp) a parsování HTML (Jsoup)
+  domain/filter/              filtrovací engine, parsování mzdy, seznam českých měst a souřadnic
+  server/                     lokální webový server pro Windows (NanoHTTPD)
+  ui/                         MainActivity, ViewModel, WebView pro přihlášení, obrazovky v Compose
+  worker/                     WorkManager úlohy pro kontroly a denní souhrn, notifikace
+app/src/main/assets/leaflet/  Leaflet 1.9.4 a stránka mapy pro výběr okruhu
+app/src/test/java/cz/jobscout/app/  unit testy
+```
+
+Použité knihovny: Kotlin, Jetpack Compose (Material 3), Room, WorkManager, OkHttp, Jsoup, NanoHTTPD, kotlinx-coroutines; v testech JUnit 4 a Robolectric.
+
+Data: Room databáze (`job_listings`, `portal_states`, `app_kv`). Profily hledání a nastavení se ukládají jako serializované hodnoty v `app_kv`. Nastavení z verze 0.1 se při aktualizaci převede do jednoho profilu.
+
+## Plán pro verzi 0.3
+
+- odolnější parsery a testy pro všech 9 portálů (prázdné výsledky, poškozené HTML, stránky s 429/503, CAPTCHA nebo přihlášením, změny rozložení);
+- obecnější pravidla v profilu: musí platit / výhoda / vyloučit, a portály popsané v JSON konfiguraci místo pevného kódu;
+- zadání hledání vlastními slovy vedle průvodce, zpracované modelem Gemma 4 přímo v telefonu (stažení na vyžádání, runtime LiteRT-LM), bez cloudových API; před nasazením se změří přesnost na českých zadáních;
+- překlad HR žargonu a posouzení nejasných inzerátů stejným modelem;
+- hodnocení shody u každé nabídky a řazení podle hodnocení, stáří inzerátu a mzdy;
+- spolehlivější běh na pozadí s návodem podle výrobce (Samsung, Xiaomi/Redmi/POCO, Motorola);
+- dialog *O aplikaci* v Nastavení, který se automaticky zobrazí jen při prvním spuštění.
+
+## Jak přispět
+
+1. Udělejte fork repozitáře a pracujte ve vlastní větvi.
+2. Dělejte menší, tematicky ucelené commity se srozumitelnou zprávou, co se změnilo a proč.
+3. Před pull requestem spusťte `./gradlew testDebugUnitTest assembleDebug`. Novou logiku filtrů nebo parserů doplňte testem.
+4. V pull requestu popište změnu a jak jste ji ověřili.
+
+Portály mění HTML. Pokud některý portál přestane vracet nabídky, založte issue s názvem portálu, adresou vyhledávací stránky a pokud možno uloženou kopií stránky (bez osobních údajů a cookies z přihlášení). Selektor karet daného portálu je v `PortalHtmlParser.kt`.
+
+Při práci s portály dodržujte šetrné stahování popsané výše a podmínky použití jednotlivých webů.
+
+## Licence
+
+Projekt je šířen pod licencí **GNU General Public License v3.0 nebo novější** (`GPL-3.0-or-later`). Úplné znění je v souboru [LICENSE](LICENSE).
+
+GPLv3 byla zvolena proto, aby aplikace i její odvozené verze zůstaly otevřené. Závislosti projektu jsou s ní kompatibilní: Apache-2.0 (AndroidX, Compose, Room, WorkManager, OkHttp, Kotlin), MIT (Jsoup), BSD-3-Clause (NanoHTTPD) a BSD-2-Clause (Leaflet). Pro plánovaný runtime LiteRT-LM platí Apache-2.0; váhy modelu Gemma 4 se do aplikace nepřibalují, uživatel si je stáhne sám.
