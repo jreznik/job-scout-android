@@ -41,7 +41,7 @@ class JobFilterEngineTest {
         val eval = JobFilterEngine.evaluate(job, defaults)
         assertFalse(eval.matches)
         assertFalse(eval.hasHomeOffice)
-        assertTrue(eval.rejectionReasons.any { it.contains("Brno") })
+        assertTrue(eval.rejectionReasons.any { it.contains("lokalit") })
     }
 
     @Test

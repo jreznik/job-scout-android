@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<link rel="stylesheet" href="leaflet.css"/>
+<style>
+  html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#F8F7F4; }
+  .leaflet-control-attribution { font-size: 9px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="leaflet.js"><\/script>
+<script>
+  var map = L.map('map', { zoomControl: true, attributionControl: true }).setView([49.8, 15.5], 7);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18, attribution: '&copy; OpenStreetMap'
+  }).addTo(map);
+  var marker = null, circle = null, wideCircle = null;
+  var radiusKm = 25, widerKm = 0;
+  var pinIcon = L.divIcon({ className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#1B5E4B;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize:[24,24], iconAnchor:[12,12] });
+
+  function notify(latlng) {
+    if (window.AndroidBridge) { AndroidBridge.onPick(latlng.lat, latlng.lng); }
+  }
+  function draw(latlng) {
+    if (!marker) {
+      marker = L.marker(latlng, { draggable: true, icon: pinIcon }).addTo(map);
+      marker.on('drag', function(e) { var p = marker.getLatLng(); if (circle) circle.setLatLng(p); if (wideCircle) wideCircle.setLatLng(p); });
+      marker.on('dragend', function(e) { notify(marker.getLatLng()); });
+    } else { marker.setLatLng(latlng); }
+    if (!circle) {
+      circle = L.circle(latlng, { radius: radiusKm * 1000, color: '#1B5E4B', weight: 2, fillColor: '#1B5E4B', fillOpacity: 0.15 }).addTo(map);
+    } else { circle.setLatLng(latlng); circle.setRadius(radiusKm * 1000); }
+    if (widerKm > radiusKm) {
+      if (!wideCircle) {
+        wideCircle = L.circle(latlng, { radius: widerKm * 1000, color: '#1B5E4B', weight: 1, dashArray: '6 6', fill: false }).addTo(map);
+      } else { wideCircle.setLatLng(latlng); wideCircle.setRadius(widerKm * 1000); }
+    } else if (wideCircle) { map.removeLayer(wideCircle); wideCircle = null; }
+  }
+  map.on('click', function(e) { draw(e.latlng); notify(e.latlng); });
+
+  window.setCenter = function(lat, lng, zoom) {
+    var ll = L.latLng(lat, lng);
+    draw(ll);
+    map.setView(ll, zoom || Math.max(7, 11 - Math.round(radiusKm / 25)));
+  };
+  window.setRadius = function(km, wider) {
+    radiusKm = km; widerKm = wider || 0;
+    if (marker) draw(marker.getLatLng());
+  };
+  window.clearPin = function() {
+    if (marker) map.removeLayer(marker); marker = null;
+    if (circle) map.removeLayer(circle); circle = null;
+    if (wideCircle) map.removeLayer(wideCircle); wideCircle = null;
+  };
+  setTimeout(function(){ map.invalidateSize(); }, 300);
+<\/script>
+</body>
+</html>

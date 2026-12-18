@@ -1,37 +1,95 @@
 package cz.jobscout.app.data.model
 
 /**
- * Editable filter configuration. All defaults are starting values only —
- * the user can toggle, edit, add custom keywords, or reset to defaults anytime.
+ * Editable filter configuration of ONE saved search profile.
+ * Everything is generic and freely selectable (regions, cities, radius, home-office modes,
+ * fields, employment types, languages, ...). Defaults equal the optional friend preset
+ * "Brno / JMK – administrativa a finance, HPP"; [blank] is the "start from scratch" config.
  */
 data class FilterConfig(
-    val conditionalLocationEnabled: Boolean = true,
-    val brnoAreaKeywords: List<String> = DEFAULT_BRNO_AREA,
-    val southMoraviaKeywords: List<String> = DEFAULT_SOUTH_MORAVIA,
-    val fullTimeHppOnly: Boolean = true,
-    val excludeShiftWork: Boolean = true,
+    // --- Lokalita ---
+    val locationFilterEnabled: Boolean = true,
+    /** Selected Czech regions (CzechRegion.id). */
+    val selectedRegions: List<String> = listOf(CzechRegion.JIHOMORAVSKY.id),
+    /** Free-text cities / areas, always accepted (base locality). */
+    val localityCities: List<String> = DEFAULT_BRNO_AREA,
+    /** "Celá ČR / plně na dálku" – accept any location. */
+    val wholeCzechia: Boolean = false,
+    /** With Home office, also accept jobs in the wider selected regions / wider radius. */
+    val allowWiderAreaWithHomeOffice: Boolean = true,
+
+    // --- Bydliště a dojezd (radius) ---
+    val radiusEnabled: Boolean = false,
+    val residenceName: String = "",
+    val residenceLat: Double? = null,
+    val residenceLng: Double? = null,
+    val radiusKm: Int = 25,
+    /** Wider radius accepted when the offer includes Home office (if the wider rule is on). */
+    val widerRadiusKm: Int = 60,
+
+    // --- Home office modes (empty = any) ---
+    val homeOfficeModes: List<String> = emptyList(),
+
+    // --- Úvazek (empty = any) ---
+    val employmentTypes: List<String> = listOf(EmploymentType.FULL_TIME_HPP.id),
+
+    // --- Směny / ŘP ---
+    val shiftPreference: ShiftPreference = ShiftPreference.NO_SHIFTS,
     val excludeDrivingLicence: Boolean = true,
-    val excludeGerman: Boolean = true,
+
+    // --- Jazyk inzerátu (empty = any) ---
+    val postingLanguages: List<String> = listOf(PostingLanguage.CZECH.id, PostingLanguage.ENGLISH.id),
+
+    // --- Obor ---
     val fieldFilterEnabled: Boolean = true,
+    /** Selected job fields (JobField.id); multiple fields within one profile. */
+    val selectedFields: List<String> = listOf(JobField.ADMIN.id, JobField.FINANCE.id),
+    /** Extra custom field keywords / positions. */
     val fieldKeywords: List<String> = DEFAULT_FIELD_KEYWORDS,
+
+    // --- Mzda ---
     val salaryFilterEnabled: Boolean = true,
     val requireStatedSalary: Boolean = true,
     val minSalaryCzk: Int = 45_000,
+
+    // --- Zaměstnavatel ---
     val excludeAgencies: Boolean = true,
     val agencyBlacklist: List<String> = DEFAULT_AGENCY_BLACKLIST,
+
     val customPositiveKeywords: List<String> = emptyList(),
     val customNegativeKeywords: List<String> = emptyList()
 ) {
+    val excludeShiftWork: Boolean get() = shiftPreference != ShiftPreference.ANY
+    val excludeGerman: Boolean
+        get() = postingLanguages.isNotEmpty() && PostingLanguage.GERMAN.id !in postingLanguages
+
+    fun regions(): List<CzechRegion> = selectedRegions.mapNotNull(CzechRegion::byId)
+    fun employment(): List<EmploymentType> = employmentTypes.mapNotNull(EmploymentType::byId)
+    fun hoModes(): List<HomeOfficeMode> = homeOfficeModes.mapNotNull(HomeOfficeMode::byId)
+    fun fields(): List<JobField> = selectedFields.mapNotNull(JobField::byId)
+    fun languages(): List<PostingLanguage> = postingLanguages.mapNotNull(PostingLanguage::byId)
+
     fun serialize(): String {
         val map = linkedMapOf(
-            "conditionalLocationEnabled" to conditionalLocationEnabled.toString(),
-            "brnoAreaKeywords" to joinList(brnoAreaKeywords),
-            "southMoraviaKeywords" to joinList(southMoraviaKeywords),
-            "fullTimeHppOnly" to fullTimeHppOnly.toString(),
-            "excludeShiftWork" to excludeShiftWork.toString(),
+            "v" to "2",
+            "locationFilterEnabled" to locationFilterEnabled.toString(),
+            "selectedRegions" to joinList(selectedRegions),
+            "localityCities" to joinList(localityCities),
+            "wholeCzechia" to wholeCzechia.toString(),
+            "allowWiderAreaWithHomeOffice" to allowWiderAreaWithHomeOffice.toString(),
+            "radiusEnabled" to radiusEnabled.toString(),
+            "residenceName" to residenceName.replace("\n", " "),
+            "residenceLat" to (residenceLat?.toString() ?: ""),
+            "residenceLng" to (residenceLng?.toString() ?: ""),
+            "radiusKm" to radiusKm.toString(),
+            "widerRadiusKm" to widerRadiusKm.toString(),
+            "homeOfficeModes" to joinList(homeOfficeModes),
+            "employmentTypes" to joinList(employmentTypes),
+            "shiftPreference" to shiftPreference.id,
             "excludeDrivingLicence" to excludeDrivingLicence.toString(),
-            "excludeGerman" to excludeGerman.toString(),
+            "postingLanguages" to joinList(postingLanguages),
             "fieldFilterEnabled" to fieldFilterEnabled.toString(),
+            "selectedFields" to joinList(selectedFields),
             "fieldKeywords" to joinList(fieldKeywords),
             "salaryFilterEnabled" to salaryFilterEnabled.toString(),
             "requireStatedSalary" to requireStatedSalary.toString(),
@@ -39,7 +97,10 @@ data class FilterConfig(
             "excludeAgencies" to excludeAgencies.toString(),
             "agencyBlacklist" to joinList(agencyBlacklist),
             "customPositiveKeywords" to joinList(customPositiveKeywords),
-            "customNegativeKeywords" to joinList(customNegativeKeywords)
+            "customNegativeKeywords" to joinList(customNegativeKeywords),
+            // legacy mirrors (v0.1 keys) so older readers / debugging stay meaningful
+            "conditionalLocationEnabled" to locationFilterEnabled.toString(),
+            "fullTimeHppOnly" to (employmentTypes == listOf(EmploymentType.FULL_TIME_HPP.id)).toString()
         )
         return map.entries.joinToString("\n") { (k, v) -> "$k=$v" }
     }
@@ -78,48 +139,160 @@ data class FilterConfig(
             "pro našeho klienta", "pro významného klienta", "obsazujeme pro klienta"
         )
 
+        /** Friend preset = starting defaults of v0.1 (kept for backward compatibility). */
         fun defaults(): FilterConfig = FilterConfig()
 
-        fun deserialize(raw: String?): FilterConfig {
-            if (raw.isNullOrBlank()) return defaults()
-            val map = raw.lines()
+        fun friendPreset(): FilterConfig = FilterConfig()
+
+        /** "Začít od nuly": nothing restricted, user picks everything freely. */
+        fun blank(): FilterConfig = FilterConfig(
+            locationFilterEnabled = true,
+            selectedRegions = emptyList(),
+            localityCities = emptyList(),
+            wholeCzechia = false,
+            allowWiderAreaWithHomeOffice = false,
+            employmentTypes = emptyList(),
+            shiftPreference = ShiftPreference.ANY,
+            excludeDrivingLicence = false,
+            postingLanguages = emptyList(),
+            fieldFilterEnabled = true,
+            selectedFields = emptyList(),
+            fieldKeywords = emptyList(),
+            salaryFilterEnabled = false,
+            requireStatedSalary = false,
+            excludeAgencies = false
+        )
+
+        fun parseMap(raw: String?): Map<String, String> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            return raw.lines()
                 .mapNotNull { line ->
                     val idx = line.indexOf('=')
                     if (idx <= 0) null else line.substring(0, idx) to line.substring(idx + 1)
                 }
                 .toMap()
+        }
+
+        fun deserialize(raw: String?): FilterConfig {
+            if (raw.isNullOrBlank()) return defaults()
+            return fromMap(parseMap(raw))
+        }
+
+        /** Backward compatible: understands both v0.1 configs and the new generic format. */
+        fun fromMap(map: Map<String, String>): FilterConfig {
             val d = defaults()
+            fun b(key: String, def: Boolean) = map[key]?.toBooleanStrictOrNull() ?: def
+            fun l(key: String): List<String>? = map[key]?.let(::splitList)
+            val isV2 = map.containsKey("selectedRegions") || map.containsKey("employmentTypes") ||
+                map.containsKey("locationFilterEnabled")
+
+            val locationEnabled: Boolean
+            val regions: List<String>
+            val cities: List<String>
+            if (isV2) {
+                locationEnabled = b("locationFilterEnabled", d.locationFilterEnabled)
+                regions = l("selectedRegions") ?: d.selectedRegions
+                cities = l("localityCities") ?: d.localityCities
+            } else {
+                // v0.1: conditional Brno / South Moravia rule
+                locationEnabled = b("conditionalLocationEnabled", d.locationFilterEnabled)
+                regions = if (map.containsKey("southMoraviaKeywords")) listOf(CzechRegion.JIHOMORAVSKY.id) else d.selectedRegions
+                cities = l("brnoAreaKeywords") ?: d.localityCities
+            }
+
+            val employment: List<String> = if (map.containsKey("employmentTypes")) {
+                l("employmentTypes") ?: emptyList()
+            } else {
+                val hppOnly = map["fullTimeHppOnly"]?.toBooleanStrictOrNull()
+                when (hppOnly) {
+                    false -> emptyList()
+                    else -> d.employmentTypes
+                }
+            }
+
+            val shift = map["shiftPreference"]?.let(ShiftPreference::byId)
+                ?: map["excludeShiftWork"]?.toBooleanStrictOrNull()?.let {
+                    if (it) ShiftPreference.NO_SHIFTS else ShiftPreference.ANY
+                } ?: d.shiftPreference
+
+            val langs: List<String> = if (map.containsKey("postingLanguages")) {
+                l("postingLanguages") ?: emptyList()
+            } else {
+                when (map["excludeGerman"]?.toBooleanStrictOrNull()) {
+                    false -> emptyList()
+                    else -> d.postingLanguages
+                }
+            }
+
+            val selFields: List<String> = if (map.containsKey("selectedFields")) {
+                l("selectedFields") ?: emptyList()
+            } else d.selectedFields
+
             return FilterConfig(
-                conditionalLocationEnabled = map["conditionalLocationEnabled"]?.toBooleanStrictOrNull() ?: d.conditionalLocationEnabled,
-                brnoAreaKeywords = map["brnoAreaKeywords"]?.let(::splitList) ?: d.brnoAreaKeywords,
-                southMoraviaKeywords = map["southMoraviaKeywords"]?.let(::splitList) ?: d.southMoraviaKeywords,
-                fullTimeHppOnly = map["fullTimeHppOnly"]?.toBooleanStrictOrNull() ?: d.fullTimeHppOnly,
-                excludeShiftWork = map["excludeShiftWork"]?.toBooleanStrictOrNull() ?: d.excludeShiftWork,
-                excludeDrivingLicence = map["excludeDrivingLicence"]?.toBooleanStrictOrNull() ?: d.excludeDrivingLicence,
-                excludeGerman = map["excludeGerman"]?.toBooleanStrictOrNull() ?: d.excludeGerman,
-                fieldFilterEnabled = map["fieldFilterEnabled"]?.toBooleanStrictOrNull() ?: d.fieldFilterEnabled,
-                fieldKeywords = map["fieldKeywords"]?.let(::splitList) ?: d.fieldKeywords,
-                salaryFilterEnabled = map["salaryFilterEnabled"]?.toBooleanStrictOrNull() ?: d.salaryFilterEnabled,
-                requireStatedSalary = map["requireStatedSalary"]?.toBooleanStrictOrNull() ?: d.requireStatedSalary,
+                locationFilterEnabled = locationEnabled,
+                selectedRegions = regions.filter { CzechRegion.byId(it) != null },
+                localityCities = cities,
+                wholeCzechia = b("wholeCzechia", d.wholeCzechia),
+                allowWiderAreaWithHomeOffice = b("allowWiderAreaWithHomeOffice", d.allowWiderAreaWithHomeOffice),
+                radiusEnabled = b("radiusEnabled", d.radiusEnabled),
+                residenceName = map["residenceName"] ?: d.residenceName,
+                residenceLat = map["residenceLat"]?.toDoubleOrNull(),
+                residenceLng = map["residenceLng"]?.toDoubleOrNull(),
+                radiusKm = (map["radiusKm"]?.toIntOrNull() ?: d.radiusKm).coerceIn(1, 300),
+                widerRadiusKm = (map["widerRadiusKm"]?.toIntOrNull() ?: d.widerRadiusKm).coerceIn(1, 400),
+                homeOfficeModes = (l("homeOfficeModes") ?: d.homeOfficeModes).filter { HomeOfficeMode.byId(it) != null },
+                employmentTypes = employment.filter { EmploymentType.byId(it) != null },
+                shiftPreference = shift,
+                excludeDrivingLicence = b("excludeDrivingLicence", d.excludeDrivingLicence),
+                postingLanguages = langs.filter { PostingLanguage.byId(it) != null },
+                fieldFilterEnabled = b("fieldFilterEnabled", d.fieldFilterEnabled),
+                selectedFields = selFields.filter { JobField.byId(it) != null },
+                fieldKeywords = l("fieldKeywords") ?: d.fieldKeywords,
+                salaryFilterEnabled = b("salaryFilterEnabled", d.salaryFilterEnabled),
+                requireStatedSalary = b("requireStatedSalary", d.requireStatedSalary),
                 minSalaryCzk = map["minSalaryCzk"]?.toIntOrNull() ?: d.minSalaryCzk,
-                excludeAgencies = map["excludeAgencies"]?.toBooleanStrictOrNull() ?: d.excludeAgencies,
-                agencyBlacklist = map["agencyBlacklist"]?.let(::splitList) ?: d.agencyBlacklist,
-                customPositiveKeywords = map["customPositiveKeywords"]?.let(::splitList) ?: d.customPositiveKeywords,
-                customNegativeKeywords = map["customNegativeKeywords"]?.let(::splitList) ?: d.customNegativeKeywords
+                excludeAgencies = b("excludeAgencies", d.excludeAgencies),
+                agencyBlacklist = l("agencyBlacklist") ?: d.agencyBlacklist,
+                customPositiveKeywords = l("customPositiveKeywords") ?: d.customPositiveKeywords,
+                customNegativeKeywords = l("customNegativeKeywords") ?: d.customNegativeKeywords
             )
         }
 
-        private fun joinList(items: List<String>): String =
-            items.map { it.trim().replace("|", " ").replace("\n", " ") }
+        /** Keeps the explicitly-set marker so an intentionally empty list survives a round trip. */
+        fun joinList(items: List<String>): String =
+            (if (items.isEmpty()) listOf(EMPTY_MARKER) else items)
+                .map { it.trim().replace("|", " ").replace("\n", " ") }
                 .filter { it.isNotEmpty() }
                 .joinToString("|")
 
-        private fun splitList(raw: String): List<String> =
-            if (raw.isBlank()) emptyList()
+        const val EMPTY_MARKER = "~"
+
+        fun splitList(raw: String): List<String> =
+            if (raw.isBlank() || raw.trim() == EMPTY_MARKER) emptyList()
             else raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
     }
 }
 
+/** Optional starting templates offered in step 1 of the wizard. */
+enum class FilterPreset(val id: String, val label: String, val suggestedName: String) {
+    BLANK("blank", "Začít od nuly", "Nové hledání"),
+    FRIEND_BRNO_ADMIN("friend_brno_admin", "Brno / JMK – administrativa a finance, HPP", "Administrativa Brno"),
+    REMOTE_FINANCE("remote_finance", "Finance – plně na dálku (celá ČR)", "Remote Finance");
+
+    fun config(): FilterConfig = when (this) {
+        BLANK -> FilterConfig.blank()
+        FRIEND_BRNO_ADMIN -> FilterConfig.friendPreset()
+        REMOTE_FINANCE -> FilterConfig.blank().copy(
+            wholeCzechia = true,
+            homeOfficeModes = listOf(HomeOfficeMode.FULL_REMOTE.id, HomeOfficeMode.HYBRID.id),
+            selectedFields = listOf(JobField.FINANCE.id),
+            employmentTypes = listOf(EmploymentType.FULL_TIME_HPP.id, EmploymentType.ICO.id),
+            salaryFilterEnabled = true,
+            requireStatedSalary = false,
+            minSalaryCzk = 45_000
+        )
+    }
+}
 data class AppSettings(
     val notificationMode: NotificationMode = NotificationMode.DAILY_SUMMARY,
     val dailySummaryHour: Int = 8,

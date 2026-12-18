@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.NotificationMode
+import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.theme.ScoutColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -81,8 +82,16 @@ fun SettingsScreen(
     onResetFilters: () -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onToggleWifiServer: (Boolean) -> Unit,
-    onRequestNotificationPermission: () -> Unit
+    onRequestNotificationPermission: () -> Unit,
+    profileState: ProfileState = ProfileState(),
+    onSwitchProfile: (String) -> Unit = {},
+    onNewProfile: () -> Unit = {},
+    onEditProfile: (String) -> Unit = {},
+    onRenameProfile: (String, String) -> Unit = { _, _ -> },
+    onDuplicateProfile: (String) -> Unit = {},
+    onDeleteProfile: (String) -> Unit = {}
 ) {
+    val activeProfileName = profileState.activeProfile?.name
     val context = LocalContext.current
     var showResetDialog by remember { mutableStateOf(false) }
     var salaryInput by remember(filterConfig.minSalaryCzk) { mutableStateOf(filterConfig.minSalaryCzk.toString()) }
@@ -97,7 +106,7 @@ fun SettingsScreen(
             onDismissRequest = { showResetDialog = false },
             title = { Text("Obnovit výchozí filtry?") },
             text = {
-                Text("Vrátí se původní startovní nastavení (Brno / Jihomoravský kraj s Home office, HPP, bez směn, bez ŘP, administrativa/finance, mzda od 45 000 Kč, bez němčiny a bez agentur).")
+                Text("Filtry aktivního profilu se vrátí na výchozí šablonu (Brno / Jihomoravský kraj s Home office, HPP, bez směn, bez ŘP, administrativa/finance, mzda od 45 000 Kč, bez němčiny a bez agentur). Ostatní profily zůstanou beze změny.")
             },
             confirmButton = {
                 Button(
@@ -135,121 +144,48 @@ fun SettingsScreen(
             }
         }
 
+        // 0. SAVED SEARCH PROFILES
+        item {
+            SettingsCard(
+                title = "Uložené typy hledání",
+                subtitle = "Přepínejte mezi profily hledání. Nový profil přes průvodce vždy vytvoří další profil, existující lze upravit zvlášť."
+            ) {
+                ProfileManager(
+                    state = profileState,
+                    onSwitch = onSwitchProfile,
+                    onNewProfile = onNewProfile,
+                    onEdit = onEditProfile,
+                    onRename = onRenameProfile,
+                    onDuplicate = onDuplicateProfile,
+                    onDelete = onDeleteProfile
+                )
+            }
+        }
+
         // 1. FILTERS CARD (fully editable defaults)
         item {
             SettingsCard(
                 title = "Filtry nabídek",
                 subtitle = "Níže jsou výchozí startovní filtry — nic není napevno. Kterýkoli můžete vypnout, upravit nebo doplnit o vlastní slova."
             ) {
-                FilterToggleRow(
-                    title = "Lokalita: Brno / Jihomoravský kraj",
-                    subtitle = "S Home office celý Jihomoravský kraj; bez Home office jen Brno a okolí. Home office se vždy zvýrazní štítkem.",
-                    checked = filterConfig.conditionalLocationEnabled,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(conditionalLocationEnabled = v) } }
+                Text(
+                    "Upravujete filtry aktivního profilu" + (activeProfileName?.let { " „$it“" } ?: "") + ". Každý profil má vlastní nezávislé nastavení.",
+                    style = MaterialTheme.typography.bodyMedium, color = ScoutColors.ForestDark
                 )
+                Spacer(Modifier.height(6.dp))
+                LocalityEditor(filterConfig, onUpdateFilter)
                 HorizontalDivider(color = ScoutColors.CardBorder)
-
-                FilterToggleRow(
-                    title = "Pouze plný úvazek (HPP)",
-                    subtitle = "Vyřadí brigády, DPP/DPČ, zkrácený úvazek a čisté IČO",
-                    checked = filterConfig.fullTimeHppOnly,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(fullTimeHppOnly = v) } }
-                )
+                RadiusEditor(filterConfig, onUpdateFilter)
                 HorizontalDivider(color = ScoutColors.CardBorder)
-
-                FilterToggleRow(
-                    title = "Bez směnného provozu",
-                    subtitle = "Vyřadí dvousměnný, třísměnný, noční a nepřetržitý provoz",
-                    checked = filterConfig.excludeShiftWork,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(excludeShiftWork = v) } }
-                )
+                HomeOfficeEditor(filterConfig, onUpdateFilter)
                 HorizontalDivider(color = ScoutColors.CardBorder)
-
-                FilterToggleRow(
-                    title = "Bez nutnosti řidičského průkazu",
-                    subtitle = "Vyřadí inzeráty vyžadující ŘP sk. B nebo aktivního řidiče",
-                    checked = filterConfig.excludeDrivingLicence,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(excludeDrivingLicence = v) } }
-                )
+                FieldEditor(filterConfig, onUpdateFilter)
                 HorizontalDivider(color = ScoutColors.CardBorder)
-
-                FilterToggleRow(
-                    title = "Čeština nebo angličtina (bez němčiny)",
-                    subtitle = "Vyřadí nabídky vyžadující němčinu",
-                    checked = filterConfig.excludeGerman,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(excludeGerman = v) } }
-                )
+                EmploymentEditor(filterConfig, onUpdateFilter)
                 HorizontalDivider(color = ScoutColors.CardBorder)
-
-                FilterToggleRow(
-                    title = "Filtrovat mzdu",
-                    subtitle = "Zobrazit nabídky od zvolené částky výše",
-                    checked = filterConfig.salaryFilterEnabled,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(salaryFilterEnabled = v) } }
-                )
-                if (filterConfig.salaryFilterEnabled) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = salaryInput,
-                            onValueChange = { raw ->
-                                val digits = raw.filter { it.isDigit() }
-                                salaryInput = digits
-                                digits.toIntOrNull()?.let { amt ->
-                                    if (amt in 10_000..300_000) {
-                                        onUpdateFilter { it.copy(minSalaryCzk = amt) }
-                                    }
-                                }
-                            },
-                            label = { Text("Minimální mzda (Kč)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ScoutColors.ForestPrimary,
-                                unfocusedBorderColor = ScoutColors.CardBorder
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    FilterToggleRow(
-                        title = "Vyžadovat uvedenou mzdu",
-                        subtitle = "Skrýt inzeráty, kde mzda vůbec není napsaná",
-                        checked = filterConfig.requireStatedSalary,
-                        onCheckedChange = { v -> onUpdateFilter { it.copy(requireStatedSalary = v) } }
-                    )
-                }
-
+                LanguageEditor(filterConfig, onUpdateFilter)
                 HorizontalDivider(color = ScoutColors.CardBorder)
-
-                FilterToggleRow(
-                    title = "Obor: administrativa / finance",
-                    subtitle = "Hledat jen nabídky odpovídající klíčovým slovům oboru",
-                    checked = filterConfig.fieldFilterEnabled,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(fieldFilterEnabled = v) } }
-                )
-                if (filterConfig.fieldFilterEnabled) {
-                    KeywordChipEditor(
-                        label = "Klíčová slova oboru",
-                        placeholder = "Přidat obor / pozici (např. fakturantka)...",
-                        inputValue = newFieldKw,
-                        onInputChange = { newFieldKw = it },
-                        items = filterConfig.fieldKeywords,
-                        onAdd = { kw ->
-                            onUpdateFilter { it.copy(fieldKeywords = (it.fieldKeywords + kw).distinct()) }
-                            newFieldKw = ""
-                        },
-                        onRemove = { kw ->
-                            onUpdateFilter { it.copy(fieldKeywords = it.fieldKeywords - kw) }
-                        }
-                    )
-                }
-
+                OtherCriteriaEditor(filterConfig, onUpdateFilter)
                 HorizontalDivider(color = ScoutColors.CardBorder)
 
                 FilterToggleRow(
