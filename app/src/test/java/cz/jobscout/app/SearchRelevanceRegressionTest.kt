@@ -173,7 +173,45 @@ class SearchRelevanceRegressionTest {
                 "Expected high score (>= 75) for ${tp.title}, got ${scoreRes.score}",
                 scoreRes.score >= 75
             )
+            assertTrue(
+                "Expected concrete matched keyword 'Compliance' in scoreReasons for ${tp.title}, got ${scoreRes.reasons}",
+                scoreRes.reasons.any { it.contains("Compliance", ignoreCase = true) }
+            )
+            assertTrue(
+                "Expected concrete matched field 'IT a vývoj' in scoreReasons for ${tp.title}, got ${scoreRes.reasons}",
+                scoreRes.reasons.any { it.contains("IT a vývoj", ignoreCase = true) }
+            )
         }
+    }
+
+    @Test
+    fun scoreReasonsIncludeConcreteDistanceSalaryAndDirectEmployer() {
+        val brno = cz.jobscout.app.domain.filter.CzechCities.findByName("Brno")!!
+        val cfg = FilterConfig.blank().copy(
+            fieldFilterEnabled = true,
+            selectedFields = listOf(JobField.IT.id),
+            fieldKeywords = listOf("Compliance"),
+            radiusEnabled = true,
+            residenceName = "Brno",
+            residenceLat = brno.lat,
+            residenceLng = brno.lng,
+            radiusKm = 25,
+            salaryFilterEnabled = true,
+            minSalaryCzk = 70_000
+        )
+        val job = entityFrom(
+            candidate(
+                title = "IT Compliance Specialist",
+                location = "Kuřim",
+                snippet = "ISO 27001, NIS2, home office."
+            )
+        ).copy(isDirectEmployer = true, hasHomeOffice = true, salaryMax = 80_000)
+
+        val res = JobScoringEngine.score(job, cfg)
+        assertTrue("Expected Compliance reason, got ${res.reasons}", res.reasons.any { it == "Shoda: Compliance" })
+        assertTrue("Expected IT field reason, got ${res.reasons}", res.reasons.any { it == "Obor: IT a vývoj" })
+        assertTrue("Expected distance reason with km, got ${res.reasons}", res.reasons.any { it.contains("Kuřim") && it.contains("km") })
+        assertTrue("Expected 2..4 concise pills, got ${res.reasons}", res.reasons.size in 2..4)
     }
 
     @Test

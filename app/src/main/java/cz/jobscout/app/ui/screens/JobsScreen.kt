@@ -318,8 +318,15 @@ private fun JobCard(
     val mergedSources = remember(job.mergedSourcesJson, job.portalId, job.url) {
         JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
     }
-    val scoreReasonPills = remember(job.scoreReasons) {
-        job.scoreReasons.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+    val relevanceReasons = remember(job.scoreReasons, job.hasHomeOffice, job.isDirectEmployer, job.salaryMin, job.location) {
+        val parsed = job.scoreReasons.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(4)
+        if (parsed.isNotEmpty()) parsed else buildList {
+            if (job.location.isNotBlank()) add(job.location)
+            if (job.hasHomeOffice) add("Home office")
+            if (job.salaryMin != null || job.salaryText.isNotBlank()) add("Uvedena mzda")
+            if (job.isDirectEmployer) add("Přímý zaměstnavatel")
+            if (isEmpty()) add("Shoda s profilem")
+        }.take(4)
     }
     val portalName = PortalId.fromId(job.portalId)?.displayName ?: JobDeduplicator.sourceDisplayName(job.portalId)
 
@@ -431,13 +438,40 @@ private fun JobCard(
                         border = ScoutColors.CardBorder
                     )
                 }
-                scoreReasonPills.forEach { reason ->
-                    BenefitBadge(
-                        text = reason,
-                        bg = ScoutColors.PaperBg,
-                        ink = ScoutColors.InkMuted,
-                        border = ScoutColors.CardBorder
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Prominent first-glance "Proč je relevantní" highlight strip
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = ScoutColors.ForestLight,
+                border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Proč je relevantní",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ScoutColors.ForestDark
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        relevanceReasons.forEach { reason ->
+                            BenefitBadge(
+                                text = reason,
+                                bg = ScoutColors.CardSurface,
+                                ink = ScoutColors.ForestDark,
+                                border = Color(0xFFB3DCC9)
+                            )
+                        }
+                    }
                 }
             }
 

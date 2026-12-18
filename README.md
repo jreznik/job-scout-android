@@ -90,7 +90,7 @@ cd job-scout-android
 
 APK vznikne v `app/build/outputs/apk/debug/app-debug.apk`. Samotné testy spustíte příkazem `./gradlew testDebugUnitTest`.
 
-Unit testy běží na JVM; test obrazovky *Nabídky* používá Robolectric s nativním vykreslováním. Ve verzi 0.3 prochází 81 unit testů v 16 testovacích třídách (včetně regresní sady `SearchRelevanceRegressionTest` a screenshot testu `NabidkyScreenshotTest`).
+Unit testy běží na JVM; test obrazovky *Nabídky* používá Robolectric s nativním vykreslováním. Ve verzi 0.3 prochází 82 unit testů v 16 testovacích třídách (včetně regresní sady `SearchRelevanceRegressionTest` a screenshot testu `NabidkyScreenshotTest`).
 
 ## Struktura projektu
 

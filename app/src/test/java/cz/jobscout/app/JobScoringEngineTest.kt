@@ -57,7 +57,7 @@ class JobScoringEngineTest {
         assertFalse(res.dealBreakerTriggered)
         assertTrue("Expected high score >= 85, got " + res.score, res.score >= 85)
         assertTrue(res.reasons.isNotEmpty())
-        assertTrue(res.reasons.size <= 3)
+        assertTrue(res.reasons.size in 1..4)
     }
 
     @Test
