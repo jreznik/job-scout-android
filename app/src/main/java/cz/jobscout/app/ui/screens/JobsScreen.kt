@@ -58,7 +58,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
+import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.PortalWebViewActivity
 import cz.jobscout.app.ui.theme.ScoutColors
@@ -80,11 +85,32 @@ fun JobsScreen(
     onNewProfile: () -> Unit = {},
     problematicSources: List<SourceHealthEntity> = emptyList(),
     onRetrySource: (String) -> Unit = {},
-    onDisableSource: (String) -> Unit = {}
+    onDisableSource: (String) -> Unit = {},
+    sortOption: JobSortOption = JobSortOption.MATCH_SCORE,
+    onSelectSort: (JobSortOption) -> Unit = {}
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var onlyHomeOffice by remember { mutableStateOf(false) }
+    var detailJob by remember { mutableStateOf<JobListingEntity?>(null) }
+
+    detailJob?.let { selected ->
+        JobDetailDialog(
+            job = selected,
+            onDismiss = { detailJob = null },
+            onOpenUrl = { url, title ->
+                onOpenJob(selected.id)
+                context.startActivity(
+                    PortalWebViewActivity.createIntent(context = context, url = url, title = title)
+                )
+            },
+            onToggleFavorite = { onToggleFavorite(selected.id) },
+            onHide = {
+                onHideJob(selected.id)
+                detailJob = null
+            }
+        )
+    }
 
     val filtered = remember(jobs, query, onlyHomeOffice) {
         val q = query.trim().lowercase()
@@ -220,6 +246,17 @@ fun JobsScreen(
                             selectedLeadingIconColor = ScoutColors.ForestDark
                         )
                     )
+                    JobSortOption.entries.forEach { opt ->
+                        FilterChip(
+                            selected = sortOption == opt,
+                            onClick = { onSelectSort(opt) },
+                            label = { Text(opt.labelCz) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ScoutColors.ForestLight,
+                                selectedLabelColor = ScoutColors.ForestDark
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -258,6 +295,7 @@ fun JobsScreen(
                             )
                         )
                     },
+                    onOpenDetail = { detailJob = job },
                     onToggleFavorite = { onToggleFavorite(job.id) },
                     onHide = { onHideJob(job.id) },
                     onBlacklist = { if (job.company.isNotBlank()) onBlacklistCompany(job.company) }
@@ -272,11 +310,18 @@ fun JobsScreen(
 private fun JobCard(
     job: JobListingEntity,
     onOpen: () -> Unit,
+    onOpenDetail: () -> Unit,
     onToggleFavorite: () -> Unit,
     onHide: () -> Unit,
     onBlacklist: () -> Unit
 ) {
-    val portalName = PortalId.fromId(job.portalId)?.displayName ?: job.portalId
+    val mergedSources = remember(job.mergedSourcesJson, job.portalId, job.url) {
+        JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
+    }
+    val scoreReasonPills = remember(job.scoreReasons) {
+        job.scoreReasons.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+    }
+    val portalName = PortalId.fromId(job.portalId)?.displayName ?: JobDeduplicator.sourceDisplayName(job.portalId)
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -345,12 +390,55 @@ private fun JobCard(
                         border = ScoutColors.SalaryBorder
                     )
                 }
-                BenefitBadge(
-                    text = portalName,
-                    bg = ScoutColors.PaperBg,
-                    ink = ScoutColors.InkMuted,
-                    border = ScoutColors.CardBorder
-                )
+                if (job.matchScore > 0) {
+                    BenefitBadge(
+                        text = job.matchScore.toString() + " % shoda",
+                        bg = ScoutColors.ForestLight,
+                        ink = ScoutColors.ForestDark,
+                        border = Color(0xFFC7E6D8)
+                    )
+                }
+                if (job.isDirectEmployer) {
+                    BenefitBadge(
+                        text = "Přímo od firmy",
+                        bg = ScoutColors.ForestLight,
+                        ink = ScoutColors.ForestDark,
+                        border = Color(0xFFC7E6D8)
+                    )
+                }
+                if (mergedSources.size > 1) {
+                    mergedSources.take(2).forEach { src ->
+                        BenefitBadge(
+                            text = src.sourceName,
+                            bg = ScoutColors.PaperBg,
+                            ink = ScoutColors.InkMuted,
+                            border = ScoutColors.CardBorder
+                        )
+                    }
+                    if (mergedSources.size > 2) {
+                        BenefitBadge(
+                            text = "+" + (mergedSources.size - 2),
+                            bg = ScoutColors.PaperBg,
+                            ink = ScoutColors.ForestPrimary,
+                            border = ScoutColors.CardBorder
+                        )
+                    }
+                } else {
+                    BenefitBadge(
+                        text = portalName,
+                        bg = ScoutColors.PaperBg,
+                        ink = ScoutColors.InkMuted,
+                        border = ScoutColors.CardBorder
+                    )
+                }
+                scoreReasonPills.forEach { reason ->
+                    BenefitBadge(
+                        text = reason,
+                        bg = ScoutColors.PaperBg,
+                        ink = ScoutColors.InkMuted,
+                        border = ScoutColors.CardBorder
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -360,6 +448,9 @@ private fun JobCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                TextButton(onClick = onOpenDetail, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                    Text(if (mergedSources.size > 1) "Detail (" + mergedSources.size + " zdroje)" else "Detail", color = ScoutColors.ForestPrimary)
+                }
                 TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                     Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.InkMuted)
                     Spacer(Modifier.width(4.dp))
@@ -393,4 +484,113 @@ fun BenefitBadge(text: String, bg: Color, ink: Color, border: Color) {
             )
         }
     }
+}
+
+@Composable
+private fun JobDetailDialog(
+    job: JobListingEntity,
+    onDismiss: () -> Unit,
+    onOpenUrl: (url: String, title: String) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onHide: () -> Unit
+) {
+    val sources = remember(job.mergedSourcesJson, job.portalId, job.url) {
+        val parsed = JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
+        if (parsed.isNotEmpty()) parsed
+        else listOf(
+            cz.jobscout.app.domain.dedup.MergedSource(
+                sourceId = job.portalId,
+                sourceName = JobDeduplicator.sourceDisplayName(job.portalId),
+                url = job.url,
+                postedAt = job.fetchedAt,
+                salaryText = job.salaryText,
+                directEmployer = job.isDirectEmployer
+            )
+        )
+    }
+    val jargon = remember(job.id, job.snippet, job.salaryText) {
+        OnDeviceJobOrchestrator.evaluateHrJargon(job)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(job.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    job.company.ifBlank { "Zaměstnavatel neuveden" } +
+                        (if (job.location.isNotBlank()) " · " + job.location else ""),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (job.matchScore > 0) {
+                    Text(
+                        "Hodnocení shody: " + job.matchScore + " %",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ScoutColors.ForestPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (job.scoreReasons.isNotBlank()) {
+                    Text(
+                        job.scoreReasons.split("|").filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoutColors.InkMuted
+                    )
+                }
+                if (job.snippet.isNotBlank()) {
+                    Text(job.snippet.take(260), style = MaterialTheme.typography.bodySmall)
+                }
+
+                HorizontalDivider(color = ScoutColors.CardBorder)
+                Text("Nalezené zdroje (" + sources.size + ")", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                sources.forEach { src ->
+                    TextButton(
+                        onClick = { onOpenUrl(src.url, job.title) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            src.sourceName +
+                                (if (src.directEmployer) " (přímo od firmy)" else "") +
+                                (if (src.salaryText.isNotBlank()) " · " + src.salaryText else ""),
+                            color = ScoutColors.ForestPrimary
+                        )
+                    }
+                }
+
+                if (jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty()) {
+                    HorizontalDivider(color = ScoutColors.CardBorder)
+                    Text("Překladač HR žargonu", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    jargon.translations.forEach { tr ->
+                        Text("• " + tr.phrase + ": " + tr.plainCzechMeaning, style = MaterialTheme.typography.bodySmall)
+                    }
+                    jargon.unclearCriteriaNotes.forEach { note ->
+                        Text("• " + note, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onOpenUrl(job.url, job.title) },
+                colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
+            ) {
+                Text("Otevřít inzerát")
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onToggleFavorite) {
+                    Text(if (job.isFavorite) "Odebrat z oblíbených" else "Oblíbené")
+                }
+                TextButton(onClick = onHide) {
+                    Text("Skrýt", color = ScoutColors.InkMuted)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Zavřít", color = ScoutColors.InkMuted)
+                }
+            }
+        }
+    )
 }

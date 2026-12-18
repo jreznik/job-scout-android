@@ -143,6 +143,10 @@ class NabidkyScreenshotTest {
                 composeRule.onNodeWithText("Přeskočit").performClick()
                 settle(6)
             }.onFailure { println("wizard skip: $it") }
+            runCatching {
+                composeRule.onNodeWithText("Zavřít").performClick()
+                settle(4)
+            }
             save("01-nabidky.png")
             File(outDir, "01-nabidky.png").copyTo(File(outDir, "jobscout-screenshot.png"), overwrite = true)
 

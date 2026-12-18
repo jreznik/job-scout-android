@@ -66,7 +66,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cz.jobscout.app.data.db.DataUsageEntity
+import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
+import cz.jobscout.app.data.model.AiCoreStatus
+import cz.jobscout.app.data.model.GemmaModelVariant
+import cz.jobscout.app.domain.ai.InstalledModelInfo
+import cz.jobscout.app.domain.ai.ModelDownloadProgress
+import cz.jobscout.app.domain.background.BackgroundHealthStatus
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.data.model.FilterConfig
@@ -95,7 +102,22 @@ fun SettingsScreen(
     sourceHealth: List<SourceHealthEntity> = emptyList(),
     onRetrySource: (String) -> Unit = {},
     onDisableSource: (String) -> Unit = {},
-    directCompaniesPack: DirectCompaniesPack? = null
+    directCompaniesPack: DirectCompaniesPack? = null,
+    dataUsageEntries: List<DataUsageEntity> = emptyList(),
+    onClearDataUsage: () -> Unit = {},
+    aiCoreStatus: AiCoreStatus = AiCoreStatus.UNAVAILABLE,
+    installedModel: InstalledModelInfo = InstalledModelInfo(GemmaModelVariant.NONE, null, 0L, 0L, "Pouze pravidla"),
+    modelDownloadProgress: ModelDownloadProgress = ModelDownloadProgress(GemmaModelVariant.NONE, "IDLE", 0L, 0L),
+    onStartModelDownload: (GemmaModelVariant) -> Unit = {},
+    onPauseModelDownload: () -> Unit = {},
+    onCancelModelDownload: () -> Unit = {},
+    onDeleteModel: () -> Unit = {},
+    pendingParserFixes: List<PendingParserFixEntity> = emptyList(),
+    onApproveParserFix: (String) -> Unit = {},
+    onRejectParserFix: (String) -> Unit = {},
+    backgroundHealth: BackgroundHealthStatus? = null,
+    onCreateProfileFromNl: (String, FilterConfig) -> Unit = { _, _ -> },
+    onOpenAbout: () -> Unit = {}
 ) {
     val activeProfileName = profileState.activeProfile?.name
     val context = LocalContext.current
@@ -441,6 +463,50 @@ fun SettingsScreen(
             )
         }
 
+        item {
+            ProfileWeightedRulesCard(
+                filterConfig = filterConfig,
+                onUpdateFilter = onUpdateFilter,
+                onCreateProfileFromNl = onCreateProfileFromNl
+            )
+        }
+
+        item {
+            PendingParserFixesCard(
+                fixes = pendingParserFixes,
+                onApprove = onApproveParserFix,
+                onReject = onRejectParserFix
+            )
+        }
+
+        item {
+            NetworkAndDataSavingCard(
+                appSettings = appSettings,
+                onUpdateSettings = onUpdateSettings
+            )
+        }
+
+        item {
+            DataUsageTelemetryCard(
+                entries = dataUsageEntries,
+                onClearStats = onClearDataUsage
+            )
+        }
+
+        item {
+            GemmaAiAssistantCard(
+                aiCoreStatus = aiCoreStatus,
+                installedModel = installedModel,
+                downloadProgress = modelDownloadProgress,
+                appSettings = appSettings,
+                onUpdateSettings = onUpdateSettings,
+                onStartDownload = onStartModelDownload,
+                onPauseDownload = onPauseModelDownload,
+                onCancelDownload = onCancelModelDownload,
+                onDeleteModel = onDeleteModel
+            )
+        }
+
         if (directCompaniesPack != null) {
             item {
                 DirectCompaniesSelectorCard(
@@ -449,6 +515,16 @@ fun SettingsScreen(
                     onUpdateFilter = onUpdateFilter
                 )
             }
+        }
+
+        if (backgroundHealth != null) {
+            item {
+                OemBackgroundGuideCard(health = backgroundHealth)
+            }
+        }
+
+        item {
+            AboutSettingsEntryCard(onOpenAbout = onOpenAbout)
         }
 
         item {

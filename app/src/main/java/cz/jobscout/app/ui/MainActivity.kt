@@ -7,8 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -26,22 +26,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import cz.jobscout.app.ui.screens.SetupWizardScreen
-import cz.jobscout.app.ui.screens.WizardState
-import cz.jobscout.app.data.model.ProfileState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.ui.screens.AboutDialog
 import cz.jobscout.app.ui.screens.FavoritesScreen
 import cz.jobscout.app.ui.screens.JobsScreen
 import cz.jobscout.app.ui.screens.PortalsScreen
 import cz.jobscout.app.ui.screens.SettingsScreen
+import cz.jobscout.app.ui.screens.SetupWizardScreen
+import cz.jobscout.app.ui.screens.WizardState
 import cz.jobscout.app.ui.theme.JobScoutTheme
 import cz.jobscout.app.ui.theme.ScoutColors
 
@@ -61,10 +62,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val jobs by vm.matchingJobs.collectAsStateWithLifecycle()
+    val sortOption by vm.sortOption.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val portals by vm.portals.collectAsStateWithLifecycle()
     val sourceHealth by vm.sourceHealth.collectAsStateWithLifecycle()
     val problematicSources by vm.problematicSources.collectAsStateWithLifecycle()
+    val dataUsageEntries by vm.dataUsageEntries.collectAsStateWithLifecycle()
+    val pendingParserFixes by vm.pendingParserFixes.collectAsStateWithLifecycle()
+    val aiCoreStatus by vm.aiCoreStatus.collectAsStateWithLifecycle()
+    val installedModel by vm.installedModel.collectAsStateWithLifecycle()
+    val modelDownloadProgress by vm.modelDownloadProgress.collectAsStateWithLifecycle()
     val filterConfig by vm.filterConfig.collectAsStateWithLifecycle()
     val appSettings by vm.appSettings.collectAsStateWithLifecycle()
     val isChecking by vm.isChecking.collectAsStateWithLifecycle()
@@ -72,9 +79,11 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val wifiUrl by vm.wifiServerUrl.collectAsStateWithLifecycle()
     val profileState by vm.profileState.collectAsStateWithLifecycle()
 
-    // Wizard: null = closed; otherwise the initial wizard state (new profile or explicit edit).
     var wizard by remember { mutableStateOf<WizardState?>(null) }
     var wizardDismissedThisSession by rememberSaveable { mutableStateOf(false) }
+    var manualAboutOpen by rememberSaveable { mutableStateOf(false) }
+    var firstLaunchAboutDismissed by rememberSaveable { mutableStateOf(false) }
+
     val loadedProfiles = profileState
     val firstRun = loadedProfiles != null && !loadedProfiles.wizardCompleted && loadedProfiles.profiles.isEmpty()
     val profiles = loadedProfiles ?: ProfileState()
@@ -115,6 +124,19 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
             }
         )
         return
+    }
+
+    // Auto-show AboutDialog ONLY on the very first launch (never on launch 2+)
+    val showAbout = manualAboutOpen || (!appSettings.hasShownAboutOnFirstLaunch && !firstLaunchAboutDismissed)
+    if (showAbout) {
+        AboutDialog(
+            versionName = "0.2",
+            onDismiss = {
+                manualAboutOpen = false
+                firstLaunchAboutDismissed = true
+                vm.markAboutShown()
+            }
+        )
     }
 
     Scaffold(
@@ -166,7 +188,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onNewProfile = { wizard = WizardState.forNew() },
                     problematicSources = problematicSources,
                     onRetrySource = vm::retrySource,
-                    onDisableSource = vm::disableSource
+                    onDisableSource = vm::disableSource,
+                    sortOption = sortOption,
+                    onSelectSort = vm::setSortOption
                 )
                 1 -> FavoritesScreen(
                     favorites = favorites,
@@ -205,6 +229,23 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onRetrySource = vm::retrySource,
                     onDisableSource = vm::disableSource,
                     directCompaniesPack = vm.directCompaniesPack,
+                    dataUsageEntries = dataUsageEntries,
+                    onClearDataUsage = vm::clearDataUsage,
+                    aiCoreStatus = aiCoreStatus,
+                    installedModel = installedModel,
+                    modelDownloadProgress = modelDownloadProgress,
+                    onStartModelDownload = vm::startOrResumeModelDownload,
+                    onPauseModelDownload = vm::pauseModelDownload,
+                    onCancelModelDownload = vm::cancelModelDownload,
+                    onDeleteModel = vm::deleteInstalledModel,
+                    pendingParserFixes = pendingParserFixes,
+                    onApproveParserFix = vm::approveParserFix,
+                    onRejectParserFix = vm::rejectParserFix,
+                    backgroundHealth = vm.getBackgroundHealthStatus(appSettings),
+                    onCreateProfileFromNl = { name, cfg ->
+                        vm.saveWizardResult(null, name, cfg)
+                    },
+                    onOpenAbout = { manualAboutOpen = true },
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

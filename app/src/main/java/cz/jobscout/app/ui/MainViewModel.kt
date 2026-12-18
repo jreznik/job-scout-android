@@ -4,21 +4,33 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cz.jobscout.app.JobScoutApp
+import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.JobListingEntity
+import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
-import cz.jobscout.app.domain.packs.DirectCompaniesPack
+import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
-import cz.jobscout.app.data.model.NotificationMode
+import cz.jobscout.app.data.model.GemmaModelVariant
+import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.domain.ai.AiCoreAvailabilityChecker
+import cz.jobscout.app.domain.ai.InstalledModelInfo
+import cz.jobscout.app.domain.ai.ModelDownloadProgress
+import cz.jobscout.app.domain.background.BackgroundHealthStatus
+import cz.jobscout.app.domain.background.OemBackgroundGuide
+import cz.jobscout.app.domain.background.OemVendor
+import cz.jobscout.app.domain.network.DataUsageInterceptor
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
+import cz.jobscout.app.domain.scoring.JobScoringEngine
 import cz.jobscout.app.server.LocalWifiServer
-import cz.jobscout.app.worker.NotificationHelper
 import cz.jobscout.app.worker.WorkScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -26,32 +38,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as JobScoutApp
     private val repo = app.repository
 
-    val matchingJobs: StateFlow<List<JobListingEntity>> = repo.observeMatchingJobs()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val _sortOption = MutableStateFlow(JobSortOption.MATCH_SCORE)
+    val sortOption: StateFlow<JobSortOption> = _sortOption.asStateFlow()
+
+    val matchingJobs: StateFlow<List<JobListingEntity>> = combine(
+        repo.observeMatchingJobs(),
+        _sortOption
+    ) { jobs, sort ->
+        JobScoringEngine.sortJobs(jobs, sort)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favorites: StateFlow<List<JobListingEntity>> = repo.observeFavorites()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val portals: StateFlow<List<PortalStateEntity>> = repo.observePortals()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val filterConfig: StateFlow<FilterConfig> = repo.observeFilterConfig()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FilterConfig.defaults())
-
-    /** null until loaded from Room. */
-    val profileState: StateFlow<ProfileState?> = repo.observeProfileState()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val sourceHealth: StateFlow<List<SourceHealthEntity>> = repo.observeSourceHealth()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val problematicSources: StateFlow<List<SourceHealthEntity>> = repo.observeProblematicSources()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val dataUsageEntries: StateFlow<List<DataUsageEntity>> = repo.observeDataUsage()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pendingParserFixes: StateFlow<List<PendingParserFixEntity>> = repo.observePendingParserFixes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val directCompaniesPack: DirectCompaniesPack? by lazy { repo.getDirectCompaniesPack() }
 
+    val profileState: StateFlow<ProfileState?> = repo.observeProfileState()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val filterConfig: StateFlow<FilterConfig> = repo.observeFilterConfig()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FilterConfig.defaults())
+
     val appSettings: StateFlow<AppSettings> = repo.observeAppSettings()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings.defaults())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings.defaults())
+
+    val modelDownloadProgress: StateFlow<ModelDownloadProgress> =
+        repo.gemmaModelManager.observeDownloadProgress()
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                ModelDownloadProgress(GemmaModelVariant.NONE, "IDLE", 0L, 0L)
+            )
+
+    private val _aiCoreStatus = MutableStateFlow(AiCoreStatus.UNAVAILABLE)
+    val aiCoreStatus: StateFlow<AiCoreStatus> = _aiCoreStatus.asStateFlow()
+
+    private val _installedModel = MutableStateFlow(repo.gemmaModelManager.inspectInstalled())
+    val installedModel: StateFlow<InstalledModelInfo> = _installedModel.asStateFlow()
 
     private val _isChecking = MutableStateFlow(false)
     val isChecking: StateFlow<Boolean> = _isChecking.asStateFlow()
@@ -71,58 +109,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (settings.wifiServerEnabled) {
                 startWifiServerInternal(settings.wifiServerPort)
             }
+            _aiCoreStatus.value = AiCoreAvailabilityChecker.checkStatus()
+            _installedModel.value = repo.gemmaModelManager.inspectInstalled()
         }
     }
 
-    fun checkNow() {
-        if (_isChecking.value) return
-        viewModelScope.launch {
-            _isChecking.value = true
-            _statusBanner.value = "Šetrně kontroluji zapnuté portály..."
-            try {
-                val res = repo.runCheckNow(respectWaitDelay = false)
-                val blocked = res.summaries.count { it.blocked }
-                val msg = buildString {
-                    append("Hotovo — zkontrolováno ${res.checkedPortals} portálů, nalezeno ${res.newMatchingCount} nových shod.")
-                    if (blocked > 0) {
-                        append(" ($blocked portálů zpomaleno pro ochranu účtu.)")
-                    }
-                }
-                _statusBanner.value = msg
-                val settings = repo.getAppSettings()
-                if (settings.notificationMode == NotificationMode.IMMEDIATE && res.newMatchingCount > 0) {
-                    NotificationHelper.showImmediateMatch(app, res.newMatchingCount)
-                }
-            } catch (e: Exception) {
-                _statusBanner.value = "Kontrolu se nepodařilo dokončit: ${e.message ?: "zkuste to prosím později"}"
-            } finally {
-                _isChecking.value = false
-            }
-        }
+    fun setSortOption(option: JobSortOption) {
+        _sortOption.value = option
     }
 
     fun dismissBanner() {
         _statusBanner.value = null
     }
 
+    fun markAboutShown() = viewModelScope.launch {
+        repo.markAboutShown()
+    }
+
+    fun getBackgroundHealthStatus(settings: AppSettings): BackgroundHealthStatus =
+        BackgroundHealthStatus(
+            vendor = OemVendor.detect(),
+            batteryUnrestricted = OemBackgroundGuide.isIgnoringBatteryOptimizations(app),
+            workManagerScheduled = WorkScheduler.isPeriodicCheckScheduled(app),
+            lastBackgroundRunAt = settings.lastBackgroundCheckAt,
+            lastBackgroundRunStatus = settings.lastBackgroundCheckStatus
+        )
+
+    fun checkNow() {
+        if (_isChecking.value) return
+        viewModelScope.launch {
+            _isChecking.value = true
+            _statusBanner.value = "Kontroluji zapnuté portály a firemní stránky..."
+            try {
+                val res = repo.runCheckNow(respectWaitDelay = false)
+                val blocked = res.summaries.count { it.blocked }
+                val total304 = res.summaries.count { it.notModified304 } + res.directSummaries.count { it.notModified304 }
+                val directNote = if (res.checkedDirectCompanies > 0) " + " + res.checkedDirectCompanies + " firem" else ""
+                val cacheNote = if (total304 > 0) " (" + total304 + "× HTTP 304 ušetřeno)" else ""
+                _statusBanner.value = when {
+                    blocked > 0 -> "Zkontrolováno " + res.checkedPortals + " portálů" + directNote +
+                        ", nových shod: " + res.newMatchingCount + ". (" + blocked + " portálů dočasně pozastaveno)"
+                    res.newMatchingCount > 0 -> "Nalezeno " + res.newMatchingCount + " nových shod (celkem " +
+                        res.totalFetched + " nabídek)" + cacheNote + "."
+                    else -> "Zkontrolováno " + res.checkedPortals + " portálů" + directNote + cacheNote + " — žádné nové shody."
+                }
+            } catch (e: Exception) {
+                _statusBanner.value = "Chyba při kontrole: " + (e.message ?: "neznámá chyba")
+            } finally {
+                _isChecking.value = false
+            }
+        }
+    }
+
     fun toggleFavorite(id: String) = viewModelScope.launch { repo.toggleFavorite(id) }
     fun updateNote(id: String, note: String) = viewModelScope.launch { repo.updateNote(id, note) }
     fun hideJob(id: String) = viewModelScope.launch { repo.hideJob(id) }
-    fun markRead(id: String) = viewModelScope.launch { repo.markRead(id) }
-
     fun blacklistCompany(company: String) = viewModelScope.launch {
         repo.blacklistCompany(company)
-        _statusBanner.value = "Firma „$company“ byla skryta a přidána na blacklist."
+        _statusBanner.value = "Firma „" + company + "“ přidána do blacklistu a její nabídky skryty."
     }
+    fun markRead(id: String) = viewModelScope.launch { repo.markRead(id) }
 
     fun setPortalEnabled(portalId: String, enabled: Boolean) = viewModelScope.launch {
         repo.setPortalEnabled(portalId, enabled)
     }
-
     fun clearPortalPause(portalId: String) = viewModelScope.launch {
         repo.clearPortalPause(portalId)
+        _statusBanner.value = "Pozastavení portálu bylo zrušeno."
     }
-
     fun markPortalLoggedIn(portalId: String) = viewModelScope.launch {
         repo.markPortalLoggedIn(portalId)
     }
@@ -132,25 +186,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.saveFilterConfig(updated)
     }
 
-    /** Wizard finished: create a NEW profile (never overwrites existing ones) or save an explicit edit. */
-    fun saveWizardResult(editingProfileId: String?, name: String, config: FilterConfig) = viewModelScope.launch {
-        if (editingProfileId != null) {
-            repo.saveProfileEdit(editingProfileId, name, config)
-            _statusBanner.value = "Profil „$name“ byl upraven."
+    fun saveWizardResult(editId: String?, name: String, config: FilterConfig) = viewModelScope.launch {
+        if (editId == null) {
+            val created = repo.createProfile(name, config)
+            _statusBanner.value = "Nový profil „" + created.name + "“ byl vytvořen a aktivován."
         } else {
-            val p = repo.createProfile(name, config)
-            _statusBanner.value = "Nový profil „${p.name}“ byl uložen a aktivován."
+            repo.saveProfileEdit(editId, name, config)
+            _statusBanner.value = "Profil „" + name + "“ byl uložen."
         }
     }
 
-    fun skipWizard() = viewModelScope.launch { repo.skipWizard() }
     fun switchProfile(id: String) = viewModelScope.launch { repo.switchProfile(id) }
     fun renameProfile(id: String, name: String) = viewModelScope.launch { repo.renameProfile(id, name) }
-    fun duplicateProfile(id: String) = viewModelScope.launch {
-        repo.duplicateProfile(id)
-        _statusBanner.value = "Profil byl zduplikován."
-    }
+    fun duplicateProfile(id: String) = viewModelScope.launch { repo.duplicateProfile(id) }
     fun deleteProfile(id: String) = viewModelScope.launch { repo.deleteProfile(id) }
+    fun skipWizard() = viewModelScope.launch { repo.skipWizard() }
 
     fun resetFiltersToDefaults() = viewModelScope.launch {
         repo.resetFilterConfigToDefaults()
@@ -161,6 +211,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val updated = transform(repo.getAppSettings())
         repo.saveAppSettings(updated)
         WorkScheduler.applySettings(app, updated)
+    }
+
+    fun clearDataUsage() = viewModelScope.launch {
+        repo.clearDataUsage()
+        _statusBanner.value = "Statistiky spotřeby dat byly vynulovány."
+    }
+
+    fun startOrResumeModelDownload(variant: GemmaModelVariant) = viewModelScope.launch {
+        val settings = repo.getAppSettings()
+        val check = repo.gemmaModelManager.startOrResumeDownload(variant, settings.allowModelDownloadOnMobile)
+        if (!check.sufficient) {
+            val missing = DataUsageInterceptor.formatBytes(check.missingBytes)
+            _statusBanner.value = "Nedostatek místa pro " + variant.displayName + " (chybí " + missing + " včetně 1 GB rezervy)."
+        } else {
+            repo.saveAppSettings(settings.copy(selectedGemmaVariant = variant))
+            val netLabel = if (settings.allowModelDownloadOnMobile) "Wi-Fi i data" else "jen Wi-Fi"
+            _statusBanner.value = "Stahování " + variant.displayName + " spuštěno (" + netLabel + ")."
+        }
+        _installedModel.value = repo.gemmaModelManager.inspectInstalled()
+    }
+
+    fun pauseModelDownload() {
+        repo.gemmaModelManager.pauseDownload()
+        _installedModel.value = repo.gemmaModelManager.inspectInstalled()
+        _statusBanner.value = "Stahování modelu pozastaveno (rozpracovaný soubor zachován)."
+    }
+
+    fun cancelModelDownload() {
+        repo.gemmaModelManager.cancelAndCleanPartFiles()
+        _installedModel.value = repo.gemmaModelManager.inspectInstalled()
+        _statusBanner.value = "Stahování modelu zrušeno."
+    }
+
+    fun deleteInstalledModel() = viewModelScope.launch {
+        repo.gemmaModelManager.deleteInstalledModels()
+        val settings = repo.getAppSettings()
+        repo.saveAppSettings(settings.copy(selectedGemmaVariant = GemmaModelVariant.NONE))
+        _installedModel.value = repo.gemmaModelManager.inspectInstalled()
+        _statusBanner.value = "Lokální AI model byl smazán — aplikace běží v režimu pravidel."
+    }
+
+    fun approveParserFix(fixId: String) = viewModelScope.launch {
+        val approved = repo.approveParserFix(fixId)
+        if (approved != null) {
+            repo.retrySource(approved.sourceId)
+            _statusBanner.value = "Oprava selektorů pro " + approved.sourceName + " byla schválena."
+        }
+    }
+
+    fun rejectParserFix(fixId: String) = viewModelScope.launch {
+        repo.rejectParserFix(fixId)
+        _statusBanner.value = "Navržená oprava parseru byla zamítnuta."
     }
 
     fun setWifiServerEnabled(enabled: Boolean) = viewModelScope.launch {
@@ -181,10 +283,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             server.start()
             wifiServer = server
             val ip = LocalWifiServer.getLocalWifiIpAddress() ?: "127.0.0.1"
-            _wifiServerUrl.value = "http://$ip:$port"
+            _wifiServerUrl.value = "http://" + ip + ":" + port
             true
         } catch (e: Exception) {
-            _statusBanner.value = "Nepodařilo se spustit Wi-Fi sdílení: ${e.message}"
+            _statusBanner.value = "Nepodařilo se spustit Wi-Fi sdílení: " + e.message
             _wifiServerUrl.value = null
             false
         }
