@@ -25,7 +25,7 @@ import cz.jobscout.app.R
 import cz.jobscout.app.ui.theme.ScoutColors
 
 object AboutDialogConstants {
-    const val DEDICATION_TEXT = "Pro Godrun s pomocí Pennywise a Groku vytvořil Reza Pomazl."
+    const val DEDICATION_TEXT = "Pro Godrun s pomocí Pennywise a Groku vytvořil Rezza."
     const val LICENSE_TEXT = "Open-source aplikace pod licencí GNU GPLv3 (GPL-3.0-or-later)."
 }
 

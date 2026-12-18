@@ -20,7 +20,7 @@ class AboutAndOemGuideTest {
         assertTrue(restored.hasShownAboutOnFirstLaunch)
 
         assertEquals(
-            "Pro Godrun s pomocí Pennywise a Groku vytvořil Reza Pomazl.",
+            "Pro Godrun s pomocí Pennywise a Groku vytvořil Rezza.",
             AboutDialogConstants.DEDICATION_TEXT
         )
     }
