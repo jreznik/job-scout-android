@@ -58,7 +58,15 @@ object ResponseClassifier {
         "did not match any jobs",
         "0 jobs found",
         "momentálně nemáme žádné volné pozice",
-        "aktuálně nemáme otevřené pozice"
+        "aktuálně nemáme otevřené pozice",
+        "aktuálně nemáme žádné",
+        "žádné volné pozice",
+        "žádná pracovní nabídka",
+        "nenašli jsme žádnou pozici",
+        "momentálně nenabízíme",
+        "0 pozic",
+        "0 volných pozic",
+        "není žádná pozice"
     )
 
     private val JOB_SIGNAL_KEYWORDS = listOf(

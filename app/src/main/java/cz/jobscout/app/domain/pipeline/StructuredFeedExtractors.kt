@@ -271,11 +271,21 @@ object StructuredFeedExtractors {
             val location = obj.string("location")?.trim().orEmpty()
             val isRemote = obj.bool("isRemote") == true
             if (!countryFilter.isNullOrBlank()) {
-                val locLower = location.lowercase()
-                val matchesCz = locLower.contains(countryFilter.lowercase()) ||
-                    locLower.contains("prague") || locLower.contains("praha") ||
-                    locLower.contains("brno") || locLower.contains("czechia") ||
-                    locLower.contains("cz")
+                val postal = obj.obj("address")?.obj("postalAddress")
+                val addrCountry = postal?.string("addressCountry").orEmpty()
+                val addrLocality = postal?.string("addressLocality").orEmpty()
+                val combined = (location + " " + addrCountry + " " + addrLocality).lowercase()
+                val filterLower = countryFilter.lowercase()
+                val matchesCz = combined.contains(filterLower) ||
+                    combined.contains("czech") || combined.contains("czechia") ||
+                    combined.contains("česk") || combined.contains("prague") ||
+                    combined.contains("praha") || combined.contains("brno") ||
+                    combined.contains("ostrava") || combined.contains("plzeň") ||
+                    combined.contains("plzen") || combined.contains("olomouc") ||
+                    combined.contains("liberec") || combined.contains("hradec") ||
+                    combined.contains("pardubice") || combined.contains("zlín") ||
+                    combined.contains("zlin") || combined.contains("opatovice") ||
+                    Regex("\\bcz\\b").containsMatchIn(combined)
                 if (!matchesCz) continue
             }
             val url = obj.string("jobUrl") ?: obj.string("applyUrl") ?: continue
@@ -303,6 +313,83 @@ object StructuredFeedExtractors {
             )
         }
         return out
+    }
+
+    /**
+     * Workday CXS JSON API (Red Hat, Zentiva):
+     * POST https://{tenant}.wd{n}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs
+     */
+    fun parseWorkdayJson(
+        sourceId: String,
+        json: String,
+        baseUrl: String,
+        companyName: String,
+        countryFilter: String? = "Czech",
+        portal: PortalId = PortalId.JOBS_CZ
+    ): List<ParsedJobListing> {
+        val root = SimpleJson.parseObjectOrNull(json) ?: return emptyList()
+        val postings = root.arr("jobPostings") ?: return emptyList()
+        val origin = runCatching {
+            val u = java.net.URI(baseUrl)
+            u.scheme + "://" + u.host
+        }.getOrDefault(baseUrl.substringBefore("/wday/"))
+        val out = mutableListOf<ParsedJobListing>()
+        for (item in postings.items) {
+            val obj = item as? JsonValue.Obj ?: continue
+            val title = obj.string("title")?.trim().orEmpty()
+            if (title.length < 3) continue
+            val location = obj.string("locationsText")?.trim().orEmpty()
+            val externalPath = obj.string("externalPath")?.trim().orEmpty()
+            if (!countryFilter.isNullOrBlank()) {
+                val combined = (location + " " + externalPath).lowercase()
+                val filterLower = countryFilter.lowercase()
+                val matchesCz = combined.contains(filterLower) ||
+                    combined.contains("czech") || combined.contains("czechia") ||
+                    combined.contains("česk") || combined.contains("prague") ||
+                    combined.contains("praha") || combined.contains("brno") ||
+                    combined.contains("ostrava") || Regex("\\bcz\\b").containsMatchIn(combined)
+                if (!matchesCz) continue
+            }
+            val url = when {
+                externalPath.startsWith("http://") || externalPath.startsWith("https://") -> externalPath
+                externalPath.isNotBlank() -> origin.trimEnd('/') + "/" + externalPath.trimStart('/')
+                else -> baseUrl
+            }
+            val postedOn = obj.string("postedOn").orEmpty()
+            val bullets = obj.arr("bulletFields")?.items
+                ?.mapNotNull { (it as? JsonValue.Str)?.value?.trim()?.takeIf { s -> s.isNotBlank() } }
+                .orEmpty()
+            out += ParsedJobListing(
+                id = PortalHtmlParser.stableId(sourceId, url, title, companyName),
+                portalId = portal,
+                title = title,
+                company = companyName,
+                location = location,
+                salaryText = "",
+                url = PortalHtmlParser.normalizeUrl(url),
+                snippet = bullets.joinToString(" · ").take(300),
+                publishedText = postedOn,
+                sourceId = sourceId,
+                isDirectEmployerHint = true,
+                extractedByTier = ParseTier.TIER1_STRUCTURED
+            )
+        }
+        return out
+    }
+
+    /**
+     * Returns true when a structured JSON ATS API returned a valid JSON envelope
+     * whose postings list is legitimately empty (or has 0 matches for the country filter),
+     * so the pipeline classifies it as EMPTY_RESULTS instead of false LAYOUT_DRIFT.
+     */
+    fun isValidEmptyJsonFeed(adapterType: String, rawBody: String): Boolean {
+        val root = SimpleJson.parseObjectOrNull(rawBody) ?: return false
+        return when (adapterType) {
+            "ashby" -> root.arr("jobs") != null
+            "smartrecruiters" -> root.arr("content") != null
+            "workday" -> root.arr("jobPostings") != null
+            else -> false
+        }
     }
 
     /**

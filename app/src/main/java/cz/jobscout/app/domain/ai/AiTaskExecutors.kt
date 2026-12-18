@@ -158,7 +158,13 @@ object AiTaskExecutors {
     ): HrJargonReport {
         val rulesFallback = OnDeviceJobOrchestrator.evaluateHrJargon(job)
         val resolution = router.resolveActiveEngine()
-        if (!resolution.ready) return rulesFallback
+        if (!resolution.ready) {
+            return rulesFallback.copy(
+                statusNoteCz = resolution.statusNoteCz.ifBlank {
+                    "AI model není momentálně připraven — zobrazuji pravidlový přehled."
+                }
+            )
+        }
 
         val systemPrompt = "Jsi upřímný český překladač pracovních inzerátů a HR newspeaku. " +
             "Vrať POUZE JSON objekt: {" +
@@ -177,34 +183,63 @@ object AiTaskExecutors {
         }
 
         val res = router.complete(systemPrompt, userPrompt, maxTokens = 512, budget = null)
-        if (res !is AiCompletionResult.Success) return rulesFallback
+        if (res is AiCompletionResult.Failure) {
+            return rulesFallback.copy(
+                statusNoteCz = res.reasonCz.ifBlank {
+                    "AI vysvětlení se nepodařilo dokončit — zobrazuji pravidlový přehled."
+                }
+            )
+        }
+        val success = res as AiCompletionResult.Success
 
-        val obj = AiJsonHelper.extractJsonObject(res.text) ?: return rulesFallback
-        val summary = obj.get("summaryCz")?.asStringOrNull()?.trim().orEmpty()
-        val translations = mutableListOf<HrJargonTranslation>()
-        obj.getAsJsonArray("translations")?.forEach { el ->
-            if (el.isJsonObject) {
-                val o = el.asJsonObject
-                val phrase = o.get("phrase")?.asStringOrNull()?.trim().orEmpty()
-                val meaning = o.get("meaning")?.asStringOrNull()?.trim().orEmpty()
-                if (phrase.isNotBlank() && meaning.isNotBlank()) {
-                    translations += HrJargonTranslation(phrase, meaning)
+        val obj = AiJsonHelper.extractJsonObject(success.text)
+        if (obj != null) {
+            val summary = obj.get("summaryCz")?.asStringOrNull()?.trim().orEmpty()
+            val translations = mutableListOf<HrJargonTranslation>()
+            obj.getAsJsonArray("translations")?.forEach { el ->
+                if (el.isJsonObject) {
+                    val o = el.asJsonObject
+                    val phrase = o.get("phrase")?.asStringOrNull()?.trim().orEmpty()
+                    val meaning = o.get("meaning")?.asStringOrNull()?.trim().orEmpty()
+                    if (phrase.isNotBlank() && meaning.isNotBlank()) {
+                        translations += HrJargonTranslation(phrase, meaning)
+                    }
                 }
             }
+            val unclear = mutableListOf<String>()
+            obj.getAsJsonArray("unclearCriteria")?.forEach { el ->
+                val s = el.asStringOrNull()?.trim().orEmpty()
+                if (s.isNotBlank()) unclear += s
+            }
+            if (summary.isNotBlank() || translations.isNotEmpty() || unclear.isNotEmpty()) {
+                return HrJargonReport(
+                    translations = if (translations.isNotEmpty()) translations else rulesFallback.translations,
+                    unclearCriteriaNotes = if (unclear.isNotEmpty()) unclear else rulesFallback.unclearCriteriaNotes,
+                    engine = success.engine,
+                    modelId = success.modelId,
+                    summaryCz = summary,
+                    statusNoteCz = ""
+                )
+            }
         }
-        val unclear = mutableListOf<String>()
-        obj.getAsJsonArray("unclearCriteria")?.forEach { el ->
-            val s = el.asStringOrNull()?.trim().orEmpty()
-            if (s.isNotBlank()) unclear += s
-        }
-        if (summary.isBlank() && translations.isEmpty() && unclear.isEmpty()) return rulesFallback
 
-        return HrJargonReport(
-            translations = if (translations.isNotEmpty()) translations else rulesFallback.translations,
-            unclearCriteriaNotes = if (unclear.isNotEmpty()) unclear else rulesFallback.unclearCriteriaNotes,
-            engine = res.engine,
-            modelId = res.modelId,
-            summaryCz = summary
+        // Resilient fallback: if Gemma 4 returns coherent plain Czech text (or fenced prose)
+        // instead of strict JSON, surface it as summaryCz instead of discarding it silently.
+        val plainText = AiJsonHelper.stripMarkdownFences(success.text).trim()
+        val looksLikeBrokenEmptyJson = plainText == "{}" || plainText == "[]" || plainText.length < 15
+        if (!looksLikeBrokenEmptyJson) {
+            return HrJargonReport(
+                translations = rulesFallback.translations,
+                unclearCriteriaNotes = rulesFallback.unclearCriteriaNotes,
+                engine = success.engine,
+                modelId = success.modelId,
+                summaryCz = plainText.take(1200),
+                statusNoteCz = ""
+            )
+        }
+
+        return rulesFallback.copy(
+            statusNoteCz = "Model " + success.engine.shortLabel + " vrátil prázdnou nebo nečitelnou odpověď — zobrazuji pravidlový přehled."
         )
     }
 
@@ -403,17 +438,22 @@ internal object AiJsonHelper {
         return out
     }
 
+    fun stripMarkdownFences(raw: String): String = stripCodeFence(raw)
+
     private fun stripCodeFence(raw: String): String {
         val t = raw.trim()
         val backtickFence = "\u0060\u0060\u0060"
         val fence = when {
-            t.startsWith(backtickFence) -> backtickFence
-            t.startsWith(FENCE) -> FENCE
+            t.contains(backtickFence) -> backtickFence
+            t.contains(FENCE) -> FENCE
             else -> return t
         }
-        val firstNl = t.indexOf('\n')
-        val body = if (firstNl >= 0) t.substring(firstNl + 1) else t.removePrefix(fence)
-        return body.substringBeforeLast(fence).trim()
+        val startIdx = t.indexOf(fence)
+        val afterStart = t.substring(startIdx + fence.length)
+        val firstNl = afterStart.indexOf('\n')
+        val body = if (firstNl >= 0) afterStart.substring(firstNl + 1) else afterStart
+        val endIdx = body.lastIndexOf(fence)
+        return (if (endIdx >= 0) body.substring(0, endIdx) else body).trim()
     }
 
     private fun resolveUrl(baseUrl: String, href: String): String {

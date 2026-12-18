@@ -586,8 +586,8 @@ object PortalHtmlParser {
                         id = id,
                         portalId = portal,
                         title = title,
-                        company = defaultCompany,
-                        location = "",
+                        company = firstNonBlank(extractLabeledCompanyFallback(parentText), defaultCompany),
+                        location = extractLabeledLocationFallback(parentText),
                         salaryText = extractSalaryFallback(parentText),
                         url = normUrl,
                         snippet = parentText.take(400),
@@ -628,19 +628,26 @@ object PortalHtmlParser {
         )
         if (title.length < 3) return null
 
+        val cardText = card.text().replace(Regex("[\\s\\u00A0\\u202F\\u2009]+"), " ").trim()
+        val rawSnippet = firstNonBlank(
+            selectFirstText(card, rules.snippetSelectors),
+            cardText
+        ).replace(Regex("[\\s\\u00A0\\u202F\\u2009]+"), " ").trim().take(500)
+
         val company = firstNonBlank(
             selectFirstText(card, rules.companySelectors),
+            extractLabeledCompanyFallback(cardText),
             defaultCompany
         )
 
-        val location = selectFirstText(card, rules.locationSelectors)
-        val rawSnippet = firstNonBlank(
-            selectFirstText(card, rules.snippetSelectors),
-            card.text()
-        ).replace(Regex("\\s+"), " ").trim().take(500)
+        val location = firstNonBlank(
+            selectFirstText(card, rules.locationSelectors),
+            extractLabeledLocationFallback(cardText)
+        )
 
         val salaryText = firstNonBlank(
             selectFirstText(card, rules.salarySelectors),
+            extractSalaryFallback(cardText),
             extractSalaryFallback(rawSnippet)
         )
 
@@ -681,9 +688,37 @@ object PortalHtmlParser {
         }
     }
 
-    private fun extractSalaryFallback(text: String): String {
-        val m = Regex("(\\d{2,3}[\\s\\u00A0]?\\d{3}\\s*[-–—]?\\s*\\d{0,3}[\\s\\u00A0]?\\d{0,3}\\s*(?:Kč|CZK|EUR|€))", RegexOption.IGNORE_CASE)
-            .find(text)
+    internal fun extractLabeledCompanyFallback(text: String): String {
+        val normalized = text.replace(Regex("[\\s\\u00A0\\u202F\\u2009]+"), " ").trim()
+        val m = Regex(
+            "(?:Název firmy|Zaměstnavatel|Firma)\\s*:\\s*(.+?)(?=\\s+(?:Typ úvazku|Plat|Mzda|Lokalita|Možnost práce|Dnešní|Včerejší|Přidáno|Kontakt|Nástup|Směnnost|Vzdělání)(?:\\s*:|\\b)|$)",
+            RegexOption.IGNORE_CASE
+        ).find(normalized)
+        return m?.groupValues?.getOrNull(1)?.trim()?.trimEnd(',', ';', '·', '-')?.take(120).orEmpty()
+    }
+
+    internal fun extractLabeledLocationFallback(text: String): String {
+        val normalized = text.replace(Regex("[\\s\\u00A0\\u202F\\u2009]+"), " ").trim()
+        val m = Regex(
+            "(?:Lokalita|Místo výkonu práce)\\s*:\\s*(.+?)(?=\\s+(?:Název firmy|Zaměstnavatel|Firma|Typ úvazku|Plat|Mzda|Možnost práce|Dnešní|Včerejší|Přidáno)(?:\\s*:|\\b)|$)",
+            RegexOption.IGNORE_CASE
+        ).find(normalized)
+        return m?.groupValues?.getOrNull(1)?.trim()?.trimEnd(',', ';', '·', '-')?.take(120).orEmpty()
+    }
+
+    internal fun extractSalaryFallback(text: String): String {
+        val normalized = text.replace(Regex("[\\s\\u00A0\\u202F\\u2009]+"), " ").trim()
+        val labeled = Regex(
+            "(?:Plat|Mzda)\\s*:\\s*(.+?)(?=\\s+(?:Možnost práce|Typ úvazku|Lokalita|Název firmy|Zaměstnavatel|Směnnost|Vzdělání|Nástup|Dnešní|Včerejší|Přidáno)(?:\\s*:|\\b)|$)",
+            RegexOption.IGNORE_CASE
+        ).find(normalized)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (labeled.any { it.isDigit() }) {
+            return labeled.take(80)
+        }
+        val m = Regex(
+            "((?:od\\s+|až\\s+)?\\d{1,3}(?:[\\s\\u00A0\\u202F\\u2009]\\d{3})+(?:\\s*[-–—]\\s*\\d{1,3}(?:[\\s\\u00A0\\u202F\\u2009]\\d{3})+)?\\s*(?:Kč|CZK|EUR|€)(?:\\s*/\\s*(?:měsíc|mesic|měs\\.?|hod\\.?|hodinu|rok)|\\s+(?:měsíčně|hodinově))?)",
+            RegexOption.IGNORE_CASE
+        ).find(normalized)
         return m?.value?.trim().orEmpty()
     }
 

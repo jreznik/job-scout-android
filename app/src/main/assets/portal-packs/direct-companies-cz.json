@@ -5,7 +5,7 @@
   "schemaVersion": 1,
   "packVersion": 1,
   "updatedAt": "2026-12-18",
-  "sha256": "096fe738959373b64beabdcc230d0a448ae4e7af26c839d9f18280cbf6f0cda7",
+  "sha256": "b13b5dc0d1fc977d20ba48d4a73f93fd5fccc9b7691ba94c2c10fe3f355b3a13",
   "sectors": [
     {
       "id": "finance",
@@ -889,7 +889,7 @@
         "CZ064"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -897,8 +897,13 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
-          "a[href*='/kariera/']"
+          "a.box[href*='/kariera/']"
+        ],
+        "titleSelectors": [
+          "h2"
+        ],
+        "locationSelectors": [
+          "span.text-complement"
         ],
         "jobUrlHints": [
           "/kariera/"
@@ -912,7 +917,10 @@
       "careersUrl": "https://redhat.wd5.myworkdayjobs.com/jobs",
       "listUrl": "https://redhat.wd5.myworkdayjobs.com/jobs",
       "adapterType": "workday",
-      "adapterConfig": {},
+      "adapterConfig": {
+        "apiUrl": "https://redhat.wd5.myworkdayjobs.com/wday/cxs/redhat/jobs/jobs",
+        "countryFilter": "Czech"
+      },
       "employerAliases": [
         "Red Hat"
       ],
@@ -921,7 +929,7 @@
         "CZ010"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_429_rate_limited",
       "rateLimitPolicy": {
@@ -943,7 +951,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -951,11 +959,20 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
-          "a[href*='/volne-pozice/']"
+          "ul.space-y-4 li.group",
+          "li[wire\\:key^='posting-']"
+        ],
+        "linkSelectors": [
+          "a[href]"
+        ],
+        "titleSelectors": [
+          "h4"
+        ],
+        "locationSelectors": [
+          "span.rounded-full"
         ],
         "jobUrlHints": [
-          "/volne-pozice/"
+          "kariera.o2.cz/"
         ]
       }
     },
@@ -974,7 +991,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -982,8 +999,13 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
-          "a[href*='/volne-pozice/']"
+          "a[href*='t-kariera.cz/volne-pozice/']"
+        ],
+        "titleSelectors": [
+          "h3"
+        ],
+        "locationSelectors": [
+          "p"
         ],
         "jobUrlHints": [
           "/volne-pozice/"
@@ -995,8 +1017,8 @@
       "name": "Vodafone CZ",
       "sectorId": "it_telco",
       "careersUrl": "https://vodafone.jobs.cz/",
-      "listUrl": "https://vodafone.jobs.cz/",
-      "adapterType": "teamio_career_pages",
+      "listUrl": "https://www.vodafone.cz/kariera/",
+      "adapterType": "html_list",
       "adapterConfig": {
         "host": "vodafone.jobs.cz"
       },
@@ -1007,11 +1029,21 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
         "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "a[href*='vodafone.jobs.cz/pd/']",
+          "a[href*='vodafone.jobs.cz/rpd/']"
+        ],
+        "jobUrlHints": [
+          "vodafone.jobs.cz/pd/",
+          "vodafone.jobs.cz/rpd/"
+        ]
       }
     },
     {
@@ -1041,9 +1073,12 @@
       "name": "Rohlik Group",
       "sectorId": "it_telco",
       "careersUrl": "https://career.rohlik.group/cz/jobs",
-      "listUrl": "https://career.rohlik.group/cz/jobs",
-      "adapterType": "html_list",
-      "adapterConfig": {},
+      "listUrl": "https://api.ashbyhq.com/posting-api/job-board/rohlik",
+      "adapterType": "ashby",
+      "adapterConfig": {
+        "board": "rohlik",
+        "countryFilter": "Czech"
+      },
       "employerAliases": [
         "Rohlik",
         "Rohlík.cz",
@@ -1053,20 +1088,11 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
         "maxRequestsPerDay": 12
-      },
-      "selectorRules": {
-        "cardSelectors": [
-          "article",
-          "a[href*='/jobs/']"
-        ],
-        "jobUrlHints": [
-          "/jobs/"
-        ]
       }
     },
     {
@@ -1084,7 +1110,7 @@
         "CZ064"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -1092,8 +1118,18 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
+          "div.uk-card--job"
+        ],
+        "linkSelectors": [
+          "a.uk-link[href*='/job/']",
           "a[href*='/job/']"
+        ],
+        "titleSelectors": [
+          "h3.uk-title",
+          "h3"
+        ],
+        "locationSelectors": [
+          "div.uk-card__info"
         ],
         "jobUrlHints": [
           "/job/"
@@ -1442,7 +1478,10 @@
       "careersUrl": "https://zentiva.wd3.myworkdayjobs.com/cs-CZ/Zentiva",
       "listUrl": "https://zentiva.wd3.myworkdayjobs.com/cs-CZ/Zentiva",
       "adapterType": "workday",
-      "adapterConfig": {},
+      "adapterConfig": {
+        "apiUrl": "https://zentiva.wd3.myworkdayjobs.com/wday/cxs/zentiva/Zentiva/jobs",
+        "countryFilter": "Czech"
+      },
       "employerAliases": [
         "Zentiva"
       ],
@@ -1450,7 +1489,7 @@
         "CZ010"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_429_rate_limited",
       "rateLimitPolicy": {

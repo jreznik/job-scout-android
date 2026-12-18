@@ -84,11 +84,17 @@ class AiInferenceRouter(
                     val cloud = resolveCloud(provider, s)
                     if (cloud.ready) return cloud
                 }
+                val specificNote = when {
+                    localGemma.isReady() && !localAllowedByCharging(s) -> gemma.statusNoteCz
+                    localAiCore.isReady() && !localAllowedByCharging(s) -> aicore.statusNoteCz
+                    !localGemma.disabledReasonCz().isNullOrBlank() -> gemma.statusNoteCz
+                    else -> "Žádný lokální ani cloudový AI model není nastaven — běží pravidlový režim."
+                }
                 ActiveEngineResolution(
                     engine = AiEngine.RULES,
                     modelId = "",
                     ready = false,
-                    statusNoteCz = "Žádný lokální ani cloudový AI model není nastaven — běží pravidlový režim."
+                    statusNoteCz = specificNote
                 )
             }
         }
@@ -109,7 +115,7 @@ class AiInferenceRouter(
                 engine = AiEngine.RULES,
                 modelId = "",
                 ready = false,
-                statusNoteCz = "Lokální AI čeká na připojení nabíječky (viz nastavení)."
+                statusNoteCz = CHARGING_REQUIRED_NOTE_CZ
             )
         }
         return ActiveEngineResolution(
@@ -134,7 +140,7 @@ class AiInferenceRouter(
                 engine = AiEngine.RULES,
                 modelId = "",
                 ready = false,
-                statusNoteCz = "AICore čeká na připojení nabíječky (viz nastavení)."
+                statusNoteCz = CHARGING_REQUIRED_NOTE_CZ
             )
         }
         return ActiveEngineResolution(
@@ -197,13 +203,21 @@ class AiInferenceRouter(
     ): AiCompletionResult {
         var lastError: AiCompletionResult.Failure = AiCompletionResult.Failure("Žádný AI model není připraven.")
 
-        if (localAllowedByCharging(settings) && localGemma.isReady()) {
+        val gemmaReady = localGemma.isReady()
+        val aiCoreReady = localAiCore.isReady()
+        if (!localAllowedByCharging(settings) && (gemmaReady || aiCoreReady)) {
+            lastError = AiCompletionResult.Failure(CHARGING_REQUIRED_NOTE_CZ)
+        } else if (!gemmaReady && !localGemma.disabledReasonCz().isNullOrBlank()) {
+            lastError = AiCompletionResult.Failure(localGemma.disabledReasonCz()!!)
+        }
+
+        if (localAllowedByCharging(settings) && gemmaReady) {
             when (val r = localGemma.complete(systemPrompt, userPrompt, maxTokens)) {
                 is AiCompletionResult.Success -> return r
                 is AiCompletionResult.Failure -> lastError = r
             }
         }
-        if (localAllowedByCharging(settings) && localAiCore.isReady()) {
+        if (localAllowedByCharging(settings) && aiCoreReady) {
             when (val r = localAiCore.complete(systemPrompt, userPrompt, maxTokens)) {
                 is AiCompletionResult.Success -> return r
                 is AiCompletionResult.Failure -> lastError = r
@@ -227,13 +241,20 @@ class AiInferenceRouter(
         userPrompt: String,
         maxTokens: Int
     ): AiCompletionResult {
-        if (!localAllowedByCharging(settings)) {
-            return AiCompletionResult.Failure("Lokální AI čeká na připojení nabíječky.")
-        }
         if (!backend.isReady()) {
-            return AiCompletionResult.Failure("Lokální AI model není připraven.")
+            return AiCompletionResult.Failure(
+                backend.disabledReasonCz() ?: "Lokální AI model není připraven."
+            )
+        }
+        if (!localAllowedByCharging(settings)) {
+            return AiCompletionResult.Failure(CHARGING_REQUIRED_NOTE_CZ)
         }
         return backend.complete(systemPrompt, userPrompt, maxTokens)
+    }
+
+    companion object {
+        const val CHARGING_REQUIRED_NOTE_CZ =
+            "Lokální AI je nastavena jen při nabíjení — připoj nabíječku nebo vypni omezení v Nastavení."
     }
 
     private suspend fun callCloudIfConfigured(

@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Block
@@ -32,7 +34,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -700,7 +701,10 @@ private fun JobDetailDialog(
             Text(job.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     job.company.ifBlank { "Zaměstnavatel neuveden" } +
                         (if (job.location.isNotBlank()) " · " + job.location else ""),
@@ -748,7 +752,9 @@ private fun JobDetailDialog(
                     }
                 }
 
-                if (jargon.summaryCz.isNotBlank() || jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty() || (activeAiResolution.ready && onExplainJobWithAi != null)) {
+                val showChargingPausedNote = !activeAiResolution.ready &&
+                    activeAiResolution.statusNoteCz.contains("nabíjení", ignoreCase = true)
+                if (jargon.summaryCz.isNotBlank() || jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty() || jargon.statusNoteCz.isNotBlank() || (activeAiResolution.ready && onExplainJobWithAi != null) || showChargingPausedNote) {
                     HorizontalDivider(color = ScoutColors.CardBorder)
                     Text("Shrnutí a překladač HR žargonu", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -773,6 +779,10 @@ private fun JobDetailDialog(
                                 scope.launch {
                                     try {
                                         jargon = onExplainJobWithAi(job)
+                                    } catch (t: Throwable) {
+                                        jargon = jargon.copy(
+                                            statusNoteCz = "AI vysvětlení selhalo: " + (t.message?.take(120) ?: "neznámá chyba")
+                                        )
                                     } finally {
                                         isExplainingWithAi = false
                                     }
@@ -788,6 +798,19 @@ private fun JobDetailDialog(
                                 Text("✦ Vysvětlit pomocí " + activeAiResolution.engine.shortLabel, color = AiBadgeColors.Ink)
                             }
                         }
+                    } else if (showChargingPausedNote && !jargon.engine.isModel && jargon.statusNoteCz.isBlank()) {
+                        Text(
+                            activeAiResolution.statusNoteCz,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                    }
+                    if (jargon.statusNoteCz.isNotBlank()) {
+                        Text(
+                            jargon.statusNoteCz,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9A3412)
+                        )
                     }
                 }
             }

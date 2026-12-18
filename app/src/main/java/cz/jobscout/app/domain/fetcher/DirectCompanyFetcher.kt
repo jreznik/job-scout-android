@@ -13,8 +13,10 @@ import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
 import cz.jobscout.app.domain.pipeline.StructuredFeedExtractors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 data class DirectCompanyFetchSummary(
@@ -69,7 +71,7 @@ class DirectCompanyFetcher(
             SourceSkipDecision.Allow -> Unit
         }
 
-        if (company.adapterType == "webview_teamio" || company.adapterType == "webview_spa") {
+        if (company.adapterType == "webview_teamio" || company.adapterType == "webview_spa" || company.adapterType == "webview_generic") {
             return@withContext emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(
                 companyId = company.id,
                 companyName = company.name,
@@ -90,14 +92,27 @@ class DirectCompanyFetcher(
             }
 
             val targetUrl = company.adapterConfig["apiUrl"] ?: company.listUrl
-            val resp = executeGet(
-                url = targetUrl,
-                sourceId = sourceId,
-                sourceName = company.name,
-                acceptJson = company.adapterType.endsWith("_api"),
-                etag = existingHealth?.etag.orEmpty(),
-                lastModified = existingHealth?.lastModifiedHeader.orEmpty()
-            )
+            val isJsonAdapter = company.adapterType in setOf("ashby", "smartrecruiters", "json_fragment", "workday") ||
+                company.adapterType.endsWith("_api")
+            val resp = if (company.adapterType == "workday") {
+                val searchText = company.adapterConfig["searchText"].orEmpty()
+                val payload = """{"appliedFacets":{},"limit":20,"offset":0,"searchText":"$searchText"}"""
+                executePostJson(
+                    url = targetUrl,
+                    jsonBody = payload,
+                    sourceId = sourceId,
+                    sourceName = company.name
+                )
+            } else {
+                executeGet(
+                    url = targetUrl,
+                    sourceId = sourceId,
+                    sourceName = company.name,
+                    acceptJson = isJsonAdapter,
+                    etag = existingHealth?.etag.orEmpty(),
+                    lastModified = existingHealth?.lastModifiedHeader.orEmpty()
+                )
+            }
             val reqNow = System.currentTimeMillis()
 
             if (resp.code == 304) {
@@ -132,6 +147,7 @@ class DirectCompanyFetcher(
                     rawBody = resp.body,
                     httpStatus = resp.code,
                     adapterType = company.adapterType,
+                    selectorRules = company.selectorRules,
                     defaultCompany = company.name,
                     directEmployer = company.directEmployer,
                     countryFilter = company.adapterConfig["countryFilter"] ?: "Czech"
@@ -311,6 +327,30 @@ class DirectCompanyFetcher(
             companyName = company.name,
             fetchedCount = collected.size
         )
+    }
+
+    private fun executePostJson(
+        url: String,
+        jsonBody: String,
+        sourceId: String,
+        sourceName: String
+    ): HttpGetResult {
+        val request = Request.Builder()
+            .url(url)
+            .tagDataUsageSource(sourceId, sourceName)
+            .header("User-Agent", AntiBlockPolicy.CONSISTENT_ANDROID_CHROME_UA)
+            .header("Accept", "application/json,text/plain,*/*")
+            .header("Accept-Language", "cs-CZ,cs;q=0.9,en-US;q=0.8,en;q=0.7")
+            .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { resp ->
+            return HttpGetResult(
+                code = resp.code,
+                body = resp.body?.string().orEmpty(),
+                etag = resp.header("ETag").orEmpty(),
+                lastModified = resp.header("Last-Modified").orEmpty()
+            )
+        }
     }
 
     private fun executeGet(

@@ -31,7 +31,9 @@ data class HrJargonReport(
     /** Backend that produced this report; the dictionary path is deterministic. */
     val engine: AiEngine = AiEngine.RULES,
     val modelId: String = "",
-    val summaryCz: String = ""
+    val summaryCz: String = "",
+    /** Non-blank when an explicit AI explain call was blocked or failed, so UI never fails silently. */
+    val statusNoteCz: String = ""
 )
 
 /**

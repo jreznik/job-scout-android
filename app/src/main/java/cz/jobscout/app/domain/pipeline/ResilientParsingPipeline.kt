@@ -71,6 +71,14 @@ class ResilientParsingPipeline(
                 countryFilter = request.countryFilter,
                 portal = request.portalId
             )
+            "workday" -> StructuredFeedExtractors.parseWorkdayJson(
+                sourceId = request.sourceId,
+                json = request.rawBody,
+                baseUrl = request.baseUrl,
+                companyName = request.defaultCompany,
+                countryFilter = request.countryFilter,
+                portal = request.portalId
+            )
             "phenom" -> StructuredFeedExtractors.parsePhenomEmbeddedJson(
                 sourceId = request.sourceId,
                 html = request.rawBody,
@@ -104,6 +112,18 @@ class ResilientParsingPipeline(
                 failureReason = ParseFailureReason.NONE,
                 httpStatus = request.httpStatus,
                 diagnostics = "Tier 1 (${request.adapterType}) extracted ${tier1Listings.size} listings",
+                durationMs = System.currentTimeMillis() - start
+            )
+        }
+
+        if (StructuredFeedExtractors.isValidEmptyJsonFeed(request.adapterType, request.rawBody)) {
+            return ParseResult(
+                sourceId = request.sourceId,
+                listings = emptyList(),
+                tierUsed = ParseTier.TIER1_STRUCTURED,
+                failureReason = ParseFailureReason.EMPTY_RESULTS,
+                httpStatus = request.httpStatus,
+                diagnostics = "Tier 1 (${request.adapterType}) valid JSON feed with 0 matching listings",
                 durationMs = System.currentTimeMillis() - start
             )
         }
