@@ -9,6 +9,7 @@ import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.NotificationMode
+import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.server.LocalWifiServer
 import cz.jobscout.app.worker.NotificationHelper
 import cz.jobscout.app.worker.WorkScheduler
@@ -34,6 +35,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val filterConfig: StateFlow<FilterConfig> = repo.observeFilterConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FilterConfig.defaults())
+
+    /** null until loaded from Room. */
+    val profileState: StateFlow<ProfileState?> = repo.observeProfileState()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val appSettings: StateFlow<AppSettings> = repo.observeAppSettings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings.defaults())
@@ -116,6 +121,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val updated = transform(repo.getFilterConfig())
         repo.saveFilterConfig(updated)
     }
+
+    /** Wizard finished: create a NEW profile (never overwrites existing ones) or save an explicit edit. */
+    fun saveWizardResult(editingProfileId: String?, name: String, config: FilterConfig) = viewModelScope.launch {
+        if (editingProfileId != null) {
+            repo.saveProfileEdit(editingProfileId, name, config)
+            _statusBanner.value = "Profil „$name“ byl upraven."
+        } else {
+            val p = repo.createProfile(name, config)
+            _statusBanner.value = "Nový profil „${p.name}“ byl uložen a aktivován."
+        }
+    }
+
+    fun skipWizard() = viewModelScope.launch { repo.skipWizard() }
+    fun switchProfile(id: String) = viewModelScope.launch { repo.switchProfile(id) }
+    fun renameProfile(id: String, name: String) = viewModelScope.launch { repo.renameProfile(id, name) }
+    fun duplicateProfile(id: String) = viewModelScope.launch {
+        repo.duplicateProfile(id)
+        _statusBanner.value = "Profil byl zduplikován."
+    }
+    fun deleteProfile(id: String) = viewModelScope.launch { repo.deleteProfile(id) }
 
     fun resetFiltersToDefaults() = viewModelScope.launch {
         repo.resetFilterConfigToDefaults()

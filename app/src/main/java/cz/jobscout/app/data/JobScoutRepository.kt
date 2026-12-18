@@ -8,6 +8,11 @@ import cz.jobscout.app.data.db.SettingsEntity
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.data.model.SearchProfile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import cz.jobscout.app.domain.fetcher.PortalFetchSummary
 import cz.jobscout.app.domain.fetcher.PortalFetcher
 import cz.jobscout.app.domain.filter.JobFilterEngine
@@ -32,9 +37,83 @@ class JobScoutRepository(context: Context) {
     companion object {
         private const val KEY_FILTER_CONFIG = "filter_config"
         private const val KEY_APP_SETTINGS = "app_settings"
+        private const val KEY_SEARCH_PROFILES = "search_profiles"
+    }
+
+    private val profileMutex = Mutex()
+    private val profileStateFlow = MutableStateFlow<ProfileState?>(null)
+
+    private suspend fun loadProfiles(): ProfileState {
+        profileStateFlow.value?.let { return it }
+        return profileMutex.withLock {
+            profileStateFlow.value ?: run {
+                val stored = ProfileState.deserialize(settingsDao.getValue(KEY_SEARCH_PROFILES))
+                val state = stored ?: ProfileState.migrateFromLegacy(settingsDao.getValue(KEY_FILTER_CONFIG))
+                if (stored == null) settingsDao.put(SettingsEntity(KEY_SEARCH_PROFILES, state.serialize()))
+                profileStateFlow.value = state
+                state
+            }
+        }
+    }
+
+    private suspend fun persistProfiles(state: ProfileState, reEvaluate: Boolean = true) {
+        settingsDao.put(SettingsEntity(KEY_SEARCH_PROFILES, state.serialize()))
+        // mirror of the active profile for backward compatibility with v0.1 readers
+        settingsDao.put(SettingsEntity(KEY_FILTER_CONFIG, state.activeConfig.serialize()))
+        profileStateFlow.value = state
+        if (reEvaluate) reEvaluateStoredJobs(state.activeConfig)
+    }
+
+    /** Emits null until the persisted profiles have been loaded. */
+    fun observeProfileState(): Flow<ProfileState?> = profileStateFlow
+
+    suspend fun getProfileState(): ProfileState = loadProfiles()
+
+    private suspend fun mutateProfiles(reEvaluate: Boolean = true, transform: (ProfileState) -> ProfileState): ProfileState {
+        loadProfiles()
+        return profileMutex.withLock {
+            val current = profileStateFlow.value ?: ProfileState()
+            val next = transform(current)
+            persistProfiles(next, reEvaluate)
+            next
+        }
+    }
+
+    /** Wizard "Uložit": ALWAYS creates a new profile and activates it. */
+    suspend fun createProfile(name: String, config: FilterConfig): SearchProfile {
+        val state = mutateProfiles { it.addProfile(name, config) }
+        return state.activeProfile!!
+    }
+
+    suspend fun saveProfileEdit(id: String, name: String, config: FilterConfig) {
+        mutateProfiles { it.updateConfig(id, config).rename(id, name) }
+    }
+
+    suspend fun switchProfile(id: String) {
+        mutateProfiles { it.switchTo(id) }
+    }
+
+    suspend fun renameProfile(id: String, name: String) {
+        mutateProfiles(reEvaluate = false) { it.rename(id, name) }
+    }
+
+    suspend fun duplicateProfile(id: String) {
+        mutateProfiles { it.duplicate(id) }
+    }
+
+    suspend fun deleteProfile(id: String) {
+        mutateProfiles { it.delete(id) }
+    }
+
+    /** First-run wizard skipped: keep defaults as one profile so the app is usable. */
+    suspend fun skipWizard() {
+        mutateProfiles {
+            if (it.profiles.isEmpty()) it.addProfile("Moje hledání", FilterConfig.defaults()) else it.completeWizard()
+        }
     }
 
     suspend fun ensureInitialized() {
+        loadProfiles()
         val defaults = PortalId.entries.map { portal ->
             PortalStateEntity(
                 portalId = portal.id,
@@ -49,13 +128,12 @@ class JobScoutRepository(context: Context) {
     fun observePortals(): Flow<List<PortalStateEntity>> = portalDao.observeAll()
 
     fun observeFilterConfig(): Flow<FilterConfig> =
-        settingsDao.observeValue(KEY_FILTER_CONFIG).map { FilterConfig.deserialize(it) }
+        profileStateFlow.map { (it ?: ProfileState()).activeConfig }
 
     fun observeAppSettings(): Flow<AppSettings> =
         settingsDao.observeValue(KEY_APP_SETTINGS).map { AppSettings.deserialize(it) }
 
-    suspend fun getFilterConfig(): FilterConfig =
-        FilterConfig.deserialize(settingsDao.getValue(KEY_FILTER_CONFIG))
+    suspend fun getFilterConfig(): FilterConfig = loadProfiles().activeConfig
 
     suspend fun getAppSettings(): AppSettings =
         AppSettings.deserialize(settingsDao.getValue(KEY_APP_SETTINGS))
@@ -64,11 +142,12 @@ class JobScoutRepository(context: Context) {
     suspend fun getFavoritesSync(): List<JobListingEntity> = jobDao.getFavoritesSync()
     suspend fun countUnreadMatching(): Int = jobDao.countUnreadMatching()
 
+    /** Saves into the ACTIVE profile only (other profiles stay untouched). */
     suspend fun saveFilterConfig(config: FilterConfig) {
-        settingsDao.put(SettingsEntity(KEY_FILTER_CONFIG, config.serialize()))
-        reEvaluateStoredJobs(config)
+        mutateProfiles { it.updateActiveConfig(config) }
     }
 
+    /** Restores the optional friend preset in the active profile. */
     suspend fun resetFilterConfigToDefaults(): FilterConfig {
         val defaults = FilterConfig.defaults()
         saveFilterConfig(defaults)

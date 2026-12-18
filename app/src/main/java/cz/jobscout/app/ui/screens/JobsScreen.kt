@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.PortalWebViewActivity
 import cz.jobscout.app.ui.theme.ScoutColors
 
@@ -72,7 +73,10 @@ fun JobsScreen(
     onToggleFavorite: (String) -> Unit,
     onHideJob: (String) -> Unit,
     onBlacklistCompany: (String) -> Unit,
-    onOpenJob: (String) -> Unit
+    onOpenJob: (String) -> Unit,
+    profileState: ProfileState = ProfileState(),
+    onSwitchProfile: (String) -> Unit = {},
+    onNewProfile: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -130,6 +134,14 @@ fun JobsScreen(
                     }
                 }
             }
+        }
+
+        item {
+            ProfileSwitcher(
+                state = profileState,
+                onSwitch = onSwitchProfile,
+                onNewProfile = onNewProfile
+            )
         }
 
         if (!statusBanner.isNullOrBlank()) {
