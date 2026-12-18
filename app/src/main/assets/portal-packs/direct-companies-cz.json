@@ -1,0 +1,1727 @@
+{
+  "packId": "direct-companies-cz",
+  "kind": "direct_companies",
+  "country": "CZ",
+  "schemaVersion": 1,
+  "packVersion": 1,
+  "updatedAt": "2026-12-18",
+  "sha256": "096fe738959373b64beabdcc230d0a448ae4e7af26c839d9f18280cbf6f0cda7",
+  "sectors": [
+    {
+      "id": "finance",
+      "labelCs": "Finance, bankovnictví a pojišťovnictví",
+      "icon": "bank"
+    },
+    {
+      "id": "agro",
+      "labelCs": "Zemědělství, potravinářství a agroholdingy",
+      "icon": "wheat"
+    },
+    {
+      "id": "energy",
+      "labelCs": "Energetika, utility a těžba",
+      "icon": "bolt"
+    },
+    {
+      "id": "industry",
+      "labelCs": "Automobilový průmysl, strojírenství a výroba",
+      "icon": "factory"
+    },
+    {
+      "id": "it_telco",
+      "labelCs": "IT, telekomunikace a e-commerce",
+      "icon": "chip"
+    },
+    {
+      "id": "retail_logistics",
+      "labelCs": "Retail, logistika a doprava",
+      "icon": "truck"
+    },
+    {
+      "id": "health",
+      "labelCs": "Zdravotnictví a farmacie",
+      "icon": "health"
+    },
+    {
+      "id": "construction",
+      "labelCs": "Stavebnictví a reality",
+      "icon": "building"
+    }
+  ],
+  "companies": [
+    {
+      "id": "csas",
+      "name": "Česká spořitelna",
+      "sectorId": "finance",
+      "careersUrl": "https://csas.jobs.cz/",
+      "listUrl": "https://csas.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "csas.jobs.cz"
+      },
+      "employerAliases": [
+        "Česká spořitelna",
+        "ČS"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "csob",
+      "name": "ČSOB",
+      "sectorId": "finance",
+      "careersUrl": "https://csob.jobs.cz/",
+      "listUrl": "https://csob.jobs.cz/volna-mista",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "csob.jobs.cz"
+      },
+      "employerAliases": [
+        "ČSOB",
+        "Československá obchodní banka",
+        "ČSOB Pojišťovna"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "kb",
+      "name": "Komerční banka",
+      "sectorId": "finance",
+      "careersUrl": "https://kb.jobs.cz/",
+      "listUrl": "https://kb.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "kb.jobs.cz"
+      },
+      "employerAliases": [
+        "Komerční banka",
+        "KB"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "raiffeisenbank",
+      "name": "Raiffeisenbank",
+      "sectorId": "finance",
+      "careersUrl": "https://rb.jobs.cz/",
+      "listUrl": "https://rb.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "rb.jobs.cz"
+      },
+      "employerAliases": [
+        "Raiffeisenbank",
+        "RB"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "moneta",
+      "name": "MONETA Money Bank",
+      "sectorId": "finance",
+      "careersUrl": "https://kariera.moneta.cz/",
+      "listUrl": "https://kariera.moneta.cz/",
+      "adapterType": "webview_generic",
+      "adapterConfig": {},
+      "employerAliases": [
+        "MONETA Money Bank",
+        "MONETA"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": false,
+      "verification": "blocked_403_bot_challenge",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "generali-cp",
+      "name": "Generali Česká pojišťovna",
+      "sectorId": "finance",
+      "careersUrl": "https://generaliceska.jobs.cz/",
+      "listUrl": "https://generaliceska.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "generaliceska.jobs.cz"
+      },
+      "employerAliases": [
+        "Generali Česká pojišťovna",
+        "Generali"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "kooperativa",
+      "name": "Kooperativa",
+      "sectorId": "finance",
+      "careersUrl": "https://kooperativa.jobs.cz/",
+      "listUrl": "https://kooperativa.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "kooperativa.jobs.cz"
+      },
+      "employerAliases": [
+        "Kooperativa"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "allianz-cz",
+      "name": "Allianz pojišťovna",
+      "sectorId": "finance",
+      "careersUrl": "https://careers.allianz.com/global/en",
+      "listUrl": "https://careers.allianz.com/global/en/search-results?keywords=Czech",
+      "adapterType": "phenom",
+      "adapterConfig": {
+        "country": "Czech Republic"
+      },
+      "employerAliases": [
+        "Allianz pojišťovna"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "agrofert",
+      "name": "AGROFERT (koncern)",
+      "sectorId": "agro",
+      "careersUrl": "https://agrofertkoncern.jobs.cz/",
+      "listUrl": "https://agrofertkoncern.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "agrofertkoncern.jobs.cz"
+      },
+      "employerAliases": [
+        "AGROFERT"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "madeta",
+      "name": "Madeta",
+      "sectorId": "agro",
+      "careersUrl": "https://www.pracevmadete.cz/volne-pozice",
+      "listUrl": "https://www.pracevmadete.cz/volne-pozice",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Madeta"
+      ],
+      "defaultRegions": [
+        "CZ031",
+        "CZ071"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "a[href^='/volne-pozice/']",
+          "article",
+          "li"
+        ],
+        "jobUrlHints": [
+          "/volne-pozice/"
+        ]
+      }
+    },
+    {
+      "id": "prazdroj",
+      "name": "Plzeňský Prazdroj",
+      "sectorId": "agro",
+      "careersUrl": "https://careersasahiinternational.jobs.hr.cloud.sap/PrazdrojCZ",
+      "listUrl": "https://careersasahiinternational.jobs.hr.cloud.sap/PrazdrojCZ/go/All-jobs-PrazdrojCZ/8558402/",
+      "adapterType": "successfactors_rmk",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Plzeňský Prazdroj",
+        "Asahi"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "kofola",
+      "name": "Kofola",
+      "sectorId": "agro",
+      "careersUrl": "https://www.kofola.cz/kariera",
+      "listUrl": "https://www.kofola.cz/kariera/filter?page=1",
+      "adapterType": "json_fragment",
+      "adapterConfig": {
+        "filterEndpoint": "https://www.kofola.cz/kariera/filter?page=1"
+      },
+      "employerAliases": [
+        "Kofola"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/kariera/']",
+          "div.career-item"
+        ],
+        "jobUrlHints": [
+          "/kariera/"
+        ]
+      }
+    },
+    {
+      "id": "rabbit",
+      "name": "RABBIT Trhový Štěpánov",
+      "sectorId": "agro",
+      "careersUrl": "https://www.reznictvirabbit.cz/prace/",
+      "listUrl": "https://www.reznictvirabbit.cz/prace/",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "RABBIT",
+        "Řeznictví Rabbit"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/prace/']"
+        ],
+        "jobUrlHints": [
+          "/prace/"
+        ]
+      }
+    },
+    {
+      "id": "agrotec",
+      "name": "AGROTEC Group",
+      "sectorId": "agro",
+      "careersUrl": "https://kariera.agrotecgroup.cz/volne-pozice",
+      "listUrl": "https://kariera.agrotecgroup.cz/volne-pozice",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "AGROTEC Group"
+      ],
+      "defaultRegions": [
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/volne-pozice/']"
+        ],
+        "jobUrlHints": [
+          "/volne-pozice/"
+        ]
+      }
+    },
+    {
+      "id": "budvar",
+      "name": "Budějovický Budvar",
+      "sectorId": "agro",
+      "careersUrl": "https://budejovickybudvar.jobs.cz/",
+      "listUrl": "https://budejovickybudvar.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "budejovickybudvar.jobs.cz"
+      },
+      "employerAliases": [
+        "Budějovický Budvar"
+      ],
+      "defaultRegions": [
+        "CZ031"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "cez",
+      "name": "Skupina ČEZ",
+      "sectorId": "energy",
+      "careersUrl": "https://kdejinde.jobs.cz/volne-pozice",
+      "listUrl": "https://kdejinde.jobs.cz/volne-pozice",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "kdejinde.jobs.cz"
+      },
+      "employerAliases": [
+        "ČEZ",
+        "Skupina ČEZ"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "eon-cz",
+      "name": "E.ON",
+      "sectorId": "energy",
+      "careersUrl": "https://eon.jobs.cz/",
+      "listUrl": "https://eon.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "eon.jobs.cz"
+      },
+      "employerAliases": [
+        "E.ON",
+        "E.ON Česká republika"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "innogy-cz",
+      "name": "innogy",
+      "sectorId": "energy",
+      "careersUrl": "https://kariera.innogy.cz/volna-mista",
+      "listUrl": "https://kariera.innogy.cz/volna-mista",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "innogy"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/volna-mista/']"
+        ],
+        "jobUrlHints": [
+          "/volna-mista/"
+        ]
+      }
+    },
+    {
+      "id": "gasnet",
+      "name": "GasNet",
+      "sectorId": "energy",
+      "careersUrl": "https://gasnet.jobs.cz/volne-pozice",
+      "listUrl": "https://gasnet.jobs.cz/volne-pozice",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "gasnet.jobs.cz"
+      },
+      "employerAliases": [
+        "GasNet"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "pre",
+      "name": "Skupina PRE",
+      "sectorId": "energy",
+      "careersUrl": "https://pre.jobs.cz/",
+      "listUrl": "https://pre.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "pre.jobs.cz"
+      },
+      "employerAliases": [
+        "PRE",
+        "Pražská energetika"
+      ],
+      "defaultRegions": [
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "ceps",
+      "name": "ČEPS",
+      "sectorId": "energy",
+      "careersUrl": "https://www.ceps.cz/cs/volne-pozice",
+      "listUrl": "https://www.ceps.cz/cs/volne-pozice",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "ČEPS"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/volne-pozice/kariera/']"
+        ],
+        "jobUrlHints": [
+          "/volne-pozice/kariera/"
+        ]
+      }
+    },
+    {
+      "id": "veolia-cz",
+      "name": "Veolia Česká republika",
+      "sectorId": "energy",
+      "careersUrl": "https://veolia.jobs.cz/",
+      "listUrl": "https://veolia.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "veolia.jobs.cz"
+      },
+      "employerAliases": [
+        "Veolia"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "skoda-auto",
+      "name": "Škoda Auto",
+      "sectorId": "industry",
+      "careersUrl": "https://www.skoda-kariera.cz/odborne-pozice",
+      "listUrl": "https://www.skoda-kariera.cz/odborne-pozice",
+      "adapterType": "html_list",
+      "adapterConfig": {
+        "teamioMirror": "https://skoda-auto.jobs.cz/"
+      },
+      "employerAliases": [
+        "Škoda Auto"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/detail-pozice/']"
+        ],
+        "jobUrlHints": [
+          "/detail-pozice/"
+        ]
+      }
+    },
+    {
+      "id": "bosch-cz",
+      "name": "Bosch ČR",
+      "sectorId": "industry",
+      "careersUrl": "https://careers.smartrecruiters.com/BoschGroup/czech-republic",
+      "listUrl": "https://api.smartrecruiters.com/v1/companies/BoschGroup/postings?country=cz",
+      "adapterType": "smartrecruiters",
+      "adapterConfig": {
+        "company": "BoschGroup",
+        "country": "cz"
+      },
+      "employerAliases": [
+        "Bosch",
+        "Robert Bosch"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "continental-cz",
+      "name": "Continental (vč. Barum)",
+      "sectorId": "industry",
+      "careersUrl": "https://continental.jobs.cz/",
+      "listUrl": "https://continental.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "continental.jobs.cz"
+      },
+      "employerAliases": [
+        "Continental",
+        "Barum Continental"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "siemens-cz",
+      "name": "Siemens ČR",
+      "sectorId": "industry",
+      "careersUrl": "https://siemens.jobs.cz/",
+      "listUrl": "https://siemens.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "siemens.jobs.cz"
+      },
+      "employerAliases": [
+        "Siemens"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "honeywell-cz",
+      "name": "Honeywell ČR",
+      "sectorId": "industry",
+      "careersUrl": "https://ibqbjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Honeywell/jobs",
+      "listUrl": "https://ibqbjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Honeywell/jobs",
+      "adapterType": "oracle_orc",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Honeywell"
+      ],
+      "defaultRegions": [
+        "CZ064",
+        "CZ071",
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "thermofisher-brno",
+      "name": "Thermo Fisher Scientific (Brno)",
+      "sectorId": "industry",
+      "careersUrl": "https://jobs.thermofisher.com/global/en",
+      "listUrl": "https://jobs.thermofisher.com/global/en/search-results?keywords=Brno",
+      "adapterType": "phenom",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Thermo Fisher",
+        "Thermo Fisher Scientific"
+      ],
+      "defaultRegions": [
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "zetor",
+      "name": "ZETOR",
+      "sectorId": "industry",
+      "careersUrl": "https://www.zetor.cz/kariera",
+      "listUrl": "https://www.zetor.cz/kariera",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "ZETOR"
+      ],
+      "defaultRegions": [
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/career/detail/']"
+        ],
+        "jobUrlHints": [
+          "/career/detail/"
+        ]
+      }
+    },
+    {
+      "id": "tatra",
+      "name": "TATRA TRUCKS",
+      "sectorId": "industry",
+      "careersUrl": "https://tatra.jobs.cz/",
+      "listUrl": "https://tatra.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "tatra.jobs.cz"
+      },
+      "employerAliases": [
+        "TATRA TRUCKS"
+      ],
+      "defaultRegions": [
+        "CZ080"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "prusa",
+      "name": "Prusa Research",
+      "sectorId": "industry",
+      "careersUrl": "https://www.prusa3d.com/cs/stranka/volna-mista_472/",
+      "listUrl": "https://www.prusa3d.com/cs/stranka/volna-mista_472/",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Prusa Research"
+      ],
+      "defaultRegions": [
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/cs/volna-mista/']"
+        ],
+        "jobUrlHints": [
+          "/cs/volna-mista/"
+        ]
+      }
+    },
+    {
+      "id": "seznam",
+      "name": "Seznam.cz",
+      "sectorId": "it_telco",
+      "careersUrl": "https://o-seznam.cz/kariera/volne-pozice/",
+      "listUrl": "https://o-seznam.cz/kariera/volne-pozice/",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Seznam.cz"
+      ],
+      "defaultRegions": [
+        "CZ010",
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/kariera/']"
+        ],
+        "jobUrlHints": [
+          "/kariera/"
+        ]
+      }
+    },
+    {
+      "id": "redhat-cz",
+      "name": "Red Hat",
+      "sectorId": "it_telco",
+      "careersUrl": "https://redhat.wd5.myworkdayjobs.com/jobs",
+      "listUrl": "https://redhat.wd5.myworkdayjobs.com/jobs",
+      "adapterType": "workday",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Red Hat"
+      ],
+      "defaultRegions": [
+        "CZ064",
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_429_rate_limited",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 2
+      }
+    },
+    {
+      "id": "o2-cz",
+      "name": "O2 Czech Republic",
+      "sectorId": "it_telco",
+      "careersUrl": "https://kariera.o2.cz/volne-pozice",
+      "listUrl": "https://kariera.o2.cz/volne-pozice",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "O2 Czech Republic"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/volne-pozice/']"
+        ],
+        "jobUrlHints": [
+          "/volne-pozice/"
+        ]
+      }
+    },
+    {
+      "id": "tmobile-cz",
+      "name": "T-Mobile CZ",
+      "sectorId": "it_telco",
+      "careersUrl": "https://www.t-kariera.cz/volne-pozice",
+      "listUrl": "https://www.t-kariera.cz/volne-pozice",
+      "adapterType": "recruitis",
+      "adapterConfig": {},
+      "employerAliases": [
+        "T-Mobile CZ"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/volne-pozice/']"
+        ],
+        "jobUrlHints": [
+          "/volne-pozice/"
+        ]
+      }
+    },
+    {
+      "id": "vodafone-cz",
+      "name": "Vodafone CZ",
+      "sectorId": "it_telco",
+      "careersUrl": "https://vodafone.jobs.cz/",
+      "listUrl": "https://vodafone.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "vodafone.jobs.cz"
+      },
+      "employerAliases": [
+        "Vodafone CZ"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "alza",
+      "name": "Alza.cz",
+      "sectorId": "it_telco",
+      "careersUrl": "https://kariera.alza.cz/volna-mista/",
+      "listUrl": "https://kariera.alza.cz/volna-mista/",
+      "adapterType": "webview_generic",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Alza.cz"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": false,
+      "verification": "blocked_403_bot_challenge",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "rohlik",
+      "name": "Rohlik Group",
+      "sectorId": "it_telco",
+      "careersUrl": "https://career.rohlik.group/cz/jobs",
+      "listUrl": "https://career.rohlik.group/cz/jobs",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Rohlik",
+        "Rohlík.cz",
+        "Rohlik Group"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/jobs/']"
+        ],
+        "jobUrlHints": [
+          "/jobs/"
+        ]
+      }
+    },
+    {
+      "id": "notino",
+      "name": "Notino",
+      "sectorId": "it_telco",
+      "careersUrl": "https://career.notino.cz/free-positions",
+      "listUrl": "https://career.notino.cz/free-positions",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Notino"
+      ],
+      "defaultRegions": [
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/job/']"
+        ],
+        "jobUrlHints": [
+          "/job/"
+        ]
+      }
+    },
+    {
+      "id": "kiwi",
+      "name": "Kiwi.com",
+      "sectorId": "it_telco",
+      "careersUrl": "https://jobs.kiwi.com/jobs/",
+      "listUrl": "https://jobs.kiwi.com/jobs/",
+      "adapterType": "webview_generic",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Kiwi.com"
+      ],
+      "defaultRegions": [
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "gen-digital",
+      "name": "Gen Digital (Avast)",
+      "sectorId": "it_telco",
+      "careersUrl": "https://jobs.ashbyhq.com/gen-digital",
+      "listUrl": "https://api.ashbyhq.com/posting-api/job-board/gen-digital",
+      "adapterType": "ashby",
+      "adapterConfig": {
+        "board": "gen-digital",
+        "countryFilter": "Czech"
+      },
+      "employerAliases": [
+        "Gen Digital",
+        "Avast",
+        "NortonLifeLock"
+      ],
+      "defaultRegions": [
+        "CZ010",
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "lidl-cz",
+      "name": "Lidl ČR",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://kariera.lidl.cz/",
+      "listUrl": "https://kariera.lidl.cz/sitemap-jobs.xml",
+      "adapterType": "sitemap_jsonld",
+      "adapterConfig": {
+        "sitemapUrl": "https://kariera.lidl.cz/sitemap-jobs.xml",
+        "detailUrlPattern": "/jobs/"
+      },
+      "employerAliases": [
+        "Lidl ČR"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "kaufland-cz",
+      "name": "Kaufland ČR",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://kariera.kaufland.cz/",
+      "listUrl": "https://kariera.kaufland.cz/sitemap-jobs.xml",
+      "adapterType": "sitemap_jsonld",
+      "adapterConfig": {
+        "sitemapUrl": "https://kariera.kaufland.cz/sitemap-jobs.xml",
+        "detailUrlPattern": "/jobs/"
+      },
+      "employerAliases": [
+        "Kaufland ČR"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "albert",
+      "name": "Albert",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://kariera.albert.cz/volne-pozice",
+      "listUrl": "https://kariera.albert.cz/sitemap.vacancy.xml",
+      "adapterType": "sitemap_jsonld",
+      "adapterConfig": {
+        "sitemapUrl": "https://kariera.albert.cz/sitemap.vacancy.xml",
+        "detailUrlPattern": "/volna-pozice/"
+      },
+      "employerAliases": [
+        "Albert"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "penny",
+      "name": "Penny Market",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://penny.jobs.cz/",
+      "listUrl": "https://penny.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "penny.jobs.cz"
+      },
+      "employerAliases": [
+        "Penny Market"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "ceske-drahy",
+      "name": "České dráhy",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://ceskedrahy.jobs.cz/",
+      "listUrl": "https://ceskedrahy.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "ceskedrahy.jobs.cz"
+      },
+      "employerAliases": [
+        "České dráhy",
+        "ČD"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "ceska-posta",
+      "name": "Česká pošta",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://tvojebudoucnost.jobs.cz/",
+      "listUrl": "https://tvojebudoucnost.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "tvojebudoucnost.jobs.cz"
+      },
+      "employerAliases": [
+        "Česká pošta"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "ppl",
+      "name": "PPL",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://ppl.jobs.cz/",
+      "listUrl": "https://ppl.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "ppl.jobs.cz"
+      },
+      "employerAliases": [
+        "PPL"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "zasilkovna",
+      "name": "Zásilkovna (Packeta)",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://www.zasilkovna.cz/volne-pozice",
+      "listUrl": "https://www.zasilkovna.cz/volne-pozice",
+      "adapterType": "recruitis",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Zásilkovna",
+        "Packeta"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/pozice/']"
+        ],
+        "jobUrlHints": [
+          "/pozice/"
+        ]
+      }
+    },
+    {
+      "id": "dhl-cz",
+      "name": "DHL ČR",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://careers.dhl.com/eu/cz",
+      "listUrl": "https://careers.dhl.com/eu/cz/search-results",
+      "adapterType": "phenom",
+      "adapterConfig": {},
+      "employerAliases": [
+        "DHL",
+        "DHL Supply Chain",
+        "DHL Express"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "dpmb",
+      "name": "DPMB",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://www.dpmb.cz/kariera",
+      "listUrl": "https://www.dpmb.cz/kariera",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "DPMB",
+        "Dopravní podnik města Brna"
+      ],
+      "defaultRegions": [
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/kariera']"
+        ],
+        "jobUrlHints": [
+          "/kariera"
+        ]
+      }
+    },
+    {
+      "id": "dpp",
+      "name": "DPP",
+      "sectorId": "retail_logistics",
+      "careersUrl": "https://dpp.jobs.cz/volna-mista",
+      "listUrl": "https://dpp.jobs.cz/volna-mista",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "dpp.jobs.cz"
+      },
+      "employerAliases": [
+        "DPP",
+        "Dopravní podnik hl. m. Prahy"
+      ],
+      "defaultRegions": [
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "zentiva",
+      "name": "Zentiva",
+      "sectorId": "health",
+      "careersUrl": "https://zentiva.wd3.myworkdayjobs.com/cs-CZ/Zentiva",
+      "listUrl": "https://zentiva.wd3.myworkdayjobs.com/cs-CZ/Zentiva",
+      "adapterType": "workday",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Zentiva"
+      ],
+      "defaultRegions": [
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_429_rate_limited",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 2
+      }
+    },
+    {
+      "id": "drmax",
+      "name": "Dr. Max",
+      "sectorId": "health",
+      "careersUrl": "https://kariera.drmax.cz/cs-CZ/",
+      "listUrl": "https://kariera.drmax.cz/cs-CZ/",
+      "adapterType": "webview_generic",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Dr. Max",
+        "Česká lékárna holding"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "agel",
+      "name": "AGEL",
+      "sectorId": "health",
+      "careersUrl": "https://kariera.agel.cz/nabidka-prace/",
+      "listUrl": "https://kariera.agel.cz/job-offers-sitemap.xml",
+      "adapterType": "sitemap_jsonld",
+      "adapterConfig": {
+        "sitemapUrl": "https://kariera.agel.cz/job-offers-sitemap.xml",
+        "detailUrlPattern": "/nabidka-prace/"
+      },
+      "employerAliases": [
+        "AGEL"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "penta-hospitals",
+      "name": "Penta Hospitals CZ",
+      "sectorId": "health",
+      "careersUrl": "https://pentahospitals.jobs.cz/",
+      "listUrl": "https://pentahospitals.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "pentahospitals.jobs.cz"
+      },
+      "employerAliases": [
+        "Penta Hospitals CZ"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "fn-brno",
+      "name": "FN Brno",
+      "sectorId": "health",
+      "careersUrl": "https://www.fnbrno.cz/pracovni-prilezitosti",
+      "listUrl": "https://www.fnbrno.cz/pracovni-prilezitosti",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "FN Brno",
+        "Fakultní nemocnice Brno"
+      ],
+      "defaultRegions": [
+        "CZ064"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "tr",
+          "a[href*='pracovni-prilezitosti']"
+        ],
+        "jobUrlHints": [
+          "pracovni-prilezitosti"
+        ]
+      }
+    },
+    {
+      "id": "fn-motol",
+      "name": "FN Motol a Homolka",
+      "sectorId": "health",
+      "careersUrl": "https://www.fnmotol.cz/kariera/volna-pracovni-mista/",
+      "listUrl": "https://www.fnmotol.cz/kariera/volna-pracovni-mista/",
+      "adapterType": "recruitis",
+      "adapterConfig": {},
+      "employerAliases": [
+        "FN Motol",
+        "FN Motol a Homolka"
+      ],
+      "defaultRegions": [
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "ikem",
+      "name": "IKEM",
+      "sectorId": "health",
+      "careersUrl": "https://kariera.ikem.cz/",
+      "listUrl": "https://kariera.ikem.cz/",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "IKEM"
+      ],
+      "defaultRegions": [
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/pozice/']"
+        ],
+        "jobUrlHints": [
+          "/pozice/"
+        ]
+      }
+    },
+    {
+      "id": "metrostav",
+      "name": "Metrostav",
+      "sectorId": "construction",
+      "careersUrl": "https://www.metrostav.cz/cs/kariera/volne-pozice",
+      "listUrl": "https://www.metrostav.cz/cs/kariera/volne-pozice",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Metrostav"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "a[href*='/volne-pozice/']"
+        ],
+        "jobUrlHints": [
+          "/volne-pozice/"
+        ]
+      }
+    },
+    {
+      "id": "skanska-cz",
+      "name": "Skanska ČR",
+      "sectorId": "construction",
+      "careersUrl": "https://skanska.recru.eu/jobs/jobs/list",
+      "listUrl": "https://skanska.recru.eu/jobs/jobs/list",
+      "adapterType": "webview_generic",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Skanska"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    },
+    {
+      "id": "strabag-cz",
+      "name": "STRABAG ČR",
+      "sectorId": "construction",
+      "careersUrl": "https://jobboerse.strabag.at/jobs-overview.php?language=CZ",
+      "listUrl": "https://jobboerse.strabag.at/jobs-overview.php?language=CZ",
+      "adapterType": "html_list",
+      "adapterConfig": {},
+      "employerAliases": [
+        "STRABAG"
+      ],
+      "defaultRegions": [
+        "CZ-ALL"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      },
+      "selectorRules": {
+        "cardSelectors": [
+          "article",
+          "tr",
+          "a[href*='job']"
+        ],
+        "jobUrlHints": [
+          "job"
+        ]
+      }
+    },
+    {
+      "id": "central-group",
+      "name": "Central Group",
+      "sectorId": "construction",
+      "careersUrl": "https://www.central-group.cz/page/kariera",
+      "listUrl": "https://www.central-group.cz/page/kariera",
+      "adapterType": "webview_generic",
+      "adapterConfig": {},
+      "employerAliases": [
+        "Central Group"
+      ],
+      "defaultRegions": [
+        "CZ010"
+      ],
+      "directEmployer": true,
+      "parserVersion": 1,
+      "enabled": true,
+      "verification": "http_200",
+      "rateLimitPolicy": {
+        "maxRequestsPerDay": 12
+      }
+    }
+  ]
+}

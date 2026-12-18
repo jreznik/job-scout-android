@@ -1,0 +1,593 @@
+{
+  "packId": "cz-portals",
+  "kind": "portals",
+  "country": "CZ",
+  "schemaVersion": 1,
+  "packVersion": 1,
+  "updatedAt": "2026-12-18",
+  "sha256": "50cdb829181f354f2e03a8cb5ff46ba3793802ceef2b3c7df0b05bbdf612dbe1",
+  "portals": [
+    {
+      "id": "jobs_cz",
+      "displayName": "Jobs.cz",
+      "domain": "www.jobs.cz",
+      "parserVersion": 2,
+      "enabled": true,
+      "requiresLogin": true,
+      "searchUrls": [
+        "https://www.jobs.cz/prace/jihomoravsky-kraj/?field%5B%5D=200900001&field%5B%5D=200900008&employment%5B%5D=full",
+        "https://www.jobs.cz/prace/brno/?q%5B%5D=administrativa+finance"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "article.SearchResultCard",
+          "article[data-test='serp-card']",
+          "article[data-jobad-id]",
+          "div.SearchResultCard",
+          "article"
+        ],
+        "linkSelectors": [
+          "a.SearchResultCard__titleLink[href]",
+          "h2 a[href]",
+          "h3 a[href]",
+          "a[data-test='serp-card-title'][href]",
+          "a[href*='/rpd/']",
+          "a[href*='/pd/']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          "h2.SearchResultCard__title",
+          ".SearchResultCard__title",
+          "[data-test='serp-card-title']",
+          "h2",
+          "h3"
+        ],
+        "companySelectors": [
+          "[data-test='serp-card-company']",
+          "span[translate='no']",
+          ".SearchResultCard__footerItem:first-of-type",
+          ".SearchResultCard__company",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          "[data-test='serp-locality']",
+          "li[data-test='serp-locality']",
+          ".SearchResultCard__locality",
+          "[class*='locality']",
+          "[class*='location']"
+        ],
+        "salarySelectors": [
+          "[data-test='serp-salary']",
+          ".Tag--success",
+          ".SearchResultCard__salary",
+          "[class*='salary']",
+          "[class*='mzda']"
+        ],
+        "publishedSelectors": [
+          "time",
+          "[data-test='serp-card-date']",
+          ".SearchResultCard__status",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          ".SearchResultCard__body",
+          ".SearchResultCard__perex",
+          "p"
+        ],
+        "agencyBadgeSelectors": [
+          "[data-test='agency-badge']",
+          ".Tag--agency"
+        ],
+        "directBadgeSelectors": [
+          "[data-test='direct-employer']",
+          ".Tag--direct"
+        ],
+        "jobUrlHints": [
+          "/rpd/",
+          "/pd/"
+        ]
+      }
+    },
+    {
+      "id": "prace_cz",
+      "displayName": "Prace.cz",
+      "domain": "www.prace.cz",
+      "parserVersion": 2,
+      "enabled": true,
+      "requiresLogin": true,
+      "searchUrls": [
+        "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=administrativa",
+        "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=finance"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "li.search-result__advert",
+          "article.search-result__advert",
+          "div.search-result__advert",
+          "article[data-advert-id]",
+          "article"
+        ],
+        "linkSelectors": [
+          "a.search-result__advert__title__link[href]",
+          "h3 a[href]",
+          "h2 a[href]",
+          "a[href*='/nabidka/']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          "h3.search-result__advert__title",
+          ".search-result__advert__title",
+          "h3",
+          "h2"
+        ],
+        "companySelectors": [
+          ".search-result__advert__company",
+          "[data-test='advert-company']",
+          ".company",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          ".search-result__advert__locality",
+          "[data-test='advert-locality']",
+          ".locality",
+          "[class*='locality']"
+        ],
+        "salarySelectors": [
+          ".search-result__advert__salary",
+          "[data-test='advert-salary']",
+          ".salary",
+          "[class*='salary']"
+        ],
+        "publishedSelectors": [
+          ".search-result__advert__valid-from",
+          "time",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          ".search-result__advert__perex",
+          "p"
+        ],
+        "jobUrlHints": [
+          "/nabidka/"
+        ]
+      }
+    },
+    {
+      "id": "jenprace_cz",
+      "displayName": "JenPráce.cz",
+      "domain": "www.jenprace.cz",
+      "parserVersion": 2,
+      "enabled": true,
+      "requiresLogin": false,
+      "searchUrls": [
+        "https://www.jenprace.cz/jihomoravsky-kraj/administrativa",
+        "https://www.jenprace.cz/jihomoravsky-kraj/ekonomika-finance"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "article.offer-card",
+          "div.offer-item",
+          "div.offer",
+          "article[data-offer-id]",
+          "article"
+        ],
+        "linkSelectors": [
+          "a.offer-card__title[href]",
+          "h2 a[href]",
+          "h3 a[href]",
+          "a[href*='/nabidka/']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          ".offer-card__title",
+          ".offer-title",
+          "h2",
+          "h3"
+        ],
+        "companySelectors": [
+          ".offer-card__company",
+          ".company",
+          ".employer",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          ".offer-card__location",
+          ".location",
+          ".locality",
+          "[class*='location']"
+        ],
+        "salarySelectors": [
+          ".offer-card__salary",
+          ".salary",
+          "[class*='salary']",
+          "[class*='mzda']"
+        ],
+        "publishedSelectors": [
+          "time",
+          ".offer-card__date",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          ".offer-card__perex",
+          ".offer-description",
+          "p"
+        ],
+        "jobUrlHints": [
+          "/nabidka/"
+        ]
+      }
+    },
+    {
+      "id": "linkedin",
+      "displayName": "LinkedIn",
+      "domain": "www.linkedin.com",
+      "parserVersion": 2,
+      "enabled": true,
+      "requiresLogin": true,
+      "searchUrls": [
+        "https://www.linkedin.com/jobs/search/?keywords=finance%20administration&location=South%20Moravia%2C%20Czechia",
+        "https://www.linkedin.com/jobs/search/?keywords=administrativa%20%C3%BA%C4%8Detn%C3%AD&location=Brno%2C%20Czechia"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "div.base-card",
+          "li.jobs-search-results__list-item",
+          "div.job-search-card",
+          "div.base-search-card"
+        ],
+        "linkSelectors": [
+          "a.base-card__full-link[href]",
+          "a.job-card-list__title[href]",
+          "a[href*='/jobs/view/']",
+          "h3 a[href]",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          ".base-search-card__title",
+          "h3.base-search-card__title",
+          ".job-card-list__title",
+          "h3",
+          "h2"
+        ],
+        "companySelectors": [
+          ".base-search-card__subtitle",
+          "h4.base-search-card__subtitle",
+          ".job-card-container__company-name",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          ".job-search-card__location",
+          ".job-card-container__metadata-item",
+          "[class*='location']"
+        ],
+        "salarySelectors": [
+          ".job-search-card__salary-info",
+          "[class*='salary']"
+        ],
+        "publishedSelectors": [
+          "time.job-search-card__listdate",
+          "time.job-search-card__listdate--new",
+          "time"
+        ],
+        "snippetSelectors": [
+          ".job-search-card__snippet",
+          "p"
+        ],
+        "jobUrlHints": [
+          "/jobs/view/"
+        ]
+      }
+    },
+    {
+      "id": "indeed_cz",
+      "displayName": "Indeed.cz",
+      "domain": "cz.indeed.com",
+      "parserVersion": 2,
+      "enabled": true,
+      "requiresLogin": false,
+      "searchUrls": [
+        "https://cz.indeed.com/jobs?q=administrativa+OR+finance&l=Jihomoravsk%C3%BD+kraj"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "div.job_seen_beacon",
+          "td.resultContent",
+          "div.cardOutline",
+          "li.css-5lfssm"
+        ],
+        "linkSelectors": [
+          "a.jcs-JobTitle[href]",
+          "a[data-jk][href]",
+          "h2.jobTitle a[href]",
+          "h2 a[href]",
+          "a[href*='/viewjob']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          "h2.jobTitle span[title]",
+          "h2.jobTitle",
+          ".jobTitle",
+          "h2",
+          "h3"
+        ],
+        "companySelectors": [
+          "[data-testid='company-name']",
+          ".companyName",
+          "span.companyName",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          "[data-testid='text-location']",
+          ".companyLocation",
+          "[class*='location']"
+        ],
+        "salarySelectors": [
+          ".salary-snippet-container",
+          ".salary-snippet",
+          "[data-testid='attribute_snippet_testid']",
+          "[class*='salary']"
+        ],
+        "publishedSelectors": [
+          "span.date",
+          "[data-testid='myJobsStateDate']",
+          "time",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          ".job-snippet",
+          "div[class*='snippet']",
+          "ul"
+        ],
+        "jobUrlHints": [
+          "/viewjob",
+          "jk="
+        ]
+      }
+    },
+    {
+      "id": "jooble",
+      "displayName": "Jooble",
+      "domain": "cz.jooble.org",
+      "parserVersion": 2,
+      "enabled": false,
+      "requiresLogin": false,
+      "searchUrls": [
+        "https://cz.jooble.org/SearchResult?rgns=Jihomoravsk%C3%BD%20kraj&ukw=administrativa%20finance"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "article[data-test-name='_jobCard']",
+          "div[data-test-name='_jobCard']",
+          "article.vacancy-card",
+          "article"
+        ],
+        "linkSelectors": [
+          "a[data-test-name='_jobTitle'][href]",
+          "h2 a[href]",
+          "h3 a[href]",
+          "a[href*='/desc/']",
+          "a[href*='/jdp/']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          "[data-test-name='_jobTitle']",
+          "h2",
+          "h3"
+        ],
+        "companySelectors": [
+          "[data-test-name='_companyName']",
+          ".company",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          "[data-test-name='_location']",
+          ".location",
+          "[class*='location']"
+        ],
+        "salarySelectors": [
+          "[data-test-name='_salary']",
+          ".salary",
+          "[class*='salary']"
+        ],
+        "publishedSelectors": [
+          "[data-test-name='_date']",
+          "time",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          "[data-test-name='_snippet']",
+          "p"
+        ],
+        "jobUrlHints": [
+          "/desc/",
+          "/jdp/"
+        ]
+      }
+    },
+    {
+      "id": "profesia_cz",
+      "displayName": "Profesia.cz",
+      "domain": "www.profesia.cz",
+      "parserVersion": 2,
+      "enabled": false,
+      "requiresLogin": false,
+      "searchUrls": [
+        "https://www.profesia.cz/prace/jihomoravsky-kraj/administrativa/",
+        "https://www.profesia.cz/prace/jihomoravsky-kraj/ekonomika-finance-ucetnictvi/"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "li.list-row",
+          "article.offer",
+          "div.offer-row",
+          "li[data-offer-id]"
+        ],
+        "linkSelectors": [
+          "h2 a[href]",
+          "a.title[href]",
+          "a[id^='offer'][href]",
+          "a[href*='/O']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          "h2 a .title",
+          ".title",
+          "h2",
+          "h3"
+        ],
+        "companySelectors": [
+          "span.employer",
+          ".employer",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          "span.job-location",
+          ".job-location",
+          ".location",
+          "[class*='location']"
+        ],
+        "salarySelectors": [
+          "span.label-group a",
+          ".salary",
+          "[class*='salary']"
+        ],
+        "publishedSelectors": [
+          "div.info",
+          "time",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          ".offer-description",
+          "p"
+        ],
+        "jobUrlHints": [
+          "/o",
+          "/prace/"
+        ]
+      }
+    },
+    {
+      "id": "volnamista_cz",
+      "displayName": "Volnamista.cz",
+      "domain": "www.volnamista.cz",
+      "parserVersion": 2,
+      "enabled": false,
+      "requiresLogin": false,
+      "searchUrls": [
+        "https://www.volnamista.cz/hledani-prace?region=jihomoravsky-kraj&q=administrativa"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "article.job-item",
+          "div.job-card",
+          "div.vacancy-item",
+          "tr.job-row",
+          "article"
+        ],
+        "linkSelectors": [
+          "h2 a[href]",
+          "h3 a[href]",
+          "a.job-title[href]",
+          "a[href*='/detail']",
+          "a[href*='/nabidka']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          ".job-title",
+          "h2",
+          "h3"
+        ],
+        "companySelectors": [
+          ".job-company",
+          ".employer",
+          ".company",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          ".job-location",
+          ".location",
+          ".locality",
+          "[class*='location']"
+        ],
+        "salarySelectors": [
+          ".job-salary",
+          ".salary",
+          "[class*='salary']"
+        ],
+        "publishedSelectors": [
+          "time",
+          ".job-date",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          ".job-perex",
+          ".job-description",
+          "p"
+        ],
+        "jobUrlHints": [
+          "/detail",
+          "/nabidka"
+        ]
+      }
+    },
+    {
+      "id": "prace_za_rohem",
+      "displayName": "Práce za rohem",
+      "domain": "www.pracezarohem.cz",
+      "parserVersion": 2,
+      "enabled": false,
+      "requiresLogin": false,
+      "searchUrls": [
+        "https://www.pracezarohem.cz/nabidky/brno/"
+      ],
+      "selectorRules": {
+        "cardSelectors": [
+          "article.job-card",
+          "div.job-card",
+          "article[data-test='job-card']",
+          "article"
+        ],
+        "linkSelectors": [
+          "h2 a[href]",
+          "h3 a[href]",
+          "a[href*='/nabidka/']",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          ".job-card__title",
+          "h2",
+          "h3"
+        ],
+        "companySelectors": [
+          ".job-card__company",
+          ".company",
+          ".employer",
+          "[class*='company']"
+        ],
+        "locationSelectors": [
+          ".job-card__locality",
+          ".location",
+          ".locality",
+          "[class*='locality']"
+        ],
+        "salarySelectors": [
+          ".job-card__salary",
+          ".salary",
+          "[class*='salary']"
+        ],
+        "publishedSelectors": [
+          "time",
+          ".job-card__date",
+          "[class*='date']"
+        ],
+        "snippetSelectors": [
+          ".job-card__perex",
+          "p"
+        ],
+        "jobUrlHints": [
+          "/nabidka/"
+        ]
+      }
+    }
+  ]
+}
