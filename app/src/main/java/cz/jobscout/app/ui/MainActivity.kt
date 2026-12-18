@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -27,6 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import cz.jobscout.app.ui.screens.SetupWizardScreen
+import cz.jobscout.app.ui.screens.WizardState
+import cz.jobscout.app.data.model.ProfileState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -62,6 +68,14 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val isChecking by vm.isChecking.collectAsStateWithLifecycle()
     val banner by vm.statusBanner.collectAsStateWithLifecycle()
     val wifiUrl by vm.wifiServerUrl.collectAsStateWithLifecycle()
+    val profileState by vm.profileState.collectAsStateWithLifecycle()
+
+    // Wizard: null = closed; otherwise the initial wizard state (new profile or explicit edit).
+    var wizard by remember { mutableStateOf<WizardState?>(null) }
+    var wizardDismissedThisSession by rememberSaveable { mutableStateOf(false) }
+    val loadedProfiles = profileState
+    val firstRun = loadedProfiles != null && !loadedProfiles.wizardCompleted && loadedProfiles.profiles.isEmpty()
+    val profiles = loadedProfiles ?: ProfileState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -76,6 +90,30 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
         NavTab("Portály", Icons.Outlined.Language),
         NavTab("Nastavení", Icons.Outlined.Settings)
     )
+
+    val wizardToShow = wizard ?: if (firstRun && !wizardDismissedThisSession) WizardState.forNew() else null
+    if (loadedProfiles == null && wizard == null) {
+        Box(modifier = Modifier.fillMaxSize().background(ScoutColors.PaperBg))
+        return
+    }
+    if (wizardToShow != null) {
+        SetupWizardScreen(
+            initial = wizardToShow,
+            canSkip = true,
+            onFinish = { editId, name, config ->
+                vm.saveWizardResult(editId, name, config)
+                wizard = null
+                wizardDismissedThisSession = true
+                selectedTab = 0
+            },
+            onCancel = {
+                if (firstRun) vm.skipWizard()
+                wizard = null
+                wizardDismissedThisSession = true
+            }
+        )
+        return
+    }
 
     Scaffold(
         containerColor = ScoutColors.PaperBg,
@@ -120,7 +158,10 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onToggleFavorite = vm::toggleFavorite,
                     onHideJob = vm::hideJob,
                     onBlacklistCompany = vm::blacklistCompany,
-                    onOpenJob = vm::markRead
+                    onOpenJob = vm::markRead,
+                    profileState = profiles,
+                    onSwitchProfile = vm::switchProfile,
+                    onNewProfile = { wizard = WizardState.forNew() }
                 )
                 1 -> FavoritesScreen(
                     favorites = favorites,
@@ -140,6 +181,15 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onResetFilters = vm::resetFiltersToDefaults,
                     onUpdateSettings = vm::updateAppSettings,
                     onToggleWifiServer = vm::setWifiServerEnabled,
+                    profileState = profiles,
+                    onSwitchProfile = vm::switchProfile,
+                    onNewProfile = { wizard = WizardState.forNew() },
+                    onEditProfile = { id ->
+                        profiles.profiles.firstOrNull { it.id == id }?.let { wizard = WizardState.forEdit(it) }
+                    },
+                    onRenameProfile = vm::renameProfile,
+                    onDuplicateProfile = vm::duplicateProfile,
+                    onDeleteProfile = vm::deleteProfile,
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

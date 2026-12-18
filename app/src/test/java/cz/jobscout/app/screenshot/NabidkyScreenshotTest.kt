@@ -120,6 +120,12 @@ class NabidkyScreenshotTest {
                     job("j5", "jenprace_cz", "Mzdová účetní", "Účetnictví Plus", "Jihomoravský kraj", "40 000 Kč", false, favorite = true, note = "Zavolat ve čtvrtek.", ageMs = 7 * h)
                 )
             )
+            // Existing user (v0.1 config present) -> migrated to a profile, first-run wizard not shown
+            db.settingsDao().put(
+                cz.jobscout.app.data.db.SettingsEntity(
+                    "filter_config", cz.jobscout.app.data.model.FilterConfig.defaults().serialize()
+                )
+            )
             db.portalStateDao().insertIfMissing(
                 listOf(
                     PortalStateEntity("jobs_cz", true, loggedInHint = true, lastStatusMessage = "OK – načteno 24 nabídek"),
@@ -132,6 +138,11 @@ class NabidkyScreenshotTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity = it }
             settle(20)
+            // First launch shows the setup wizard -> skip it to reach the tabs
+            runCatching {
+                composeRule.onNodeWithText("Přeskočit").performClick()
+                settle(6)
+            }.onFailure { println("wizard skip: $it") }
             save("01-nabidky.png")
             File(outDir, "01-nabidky.png").copyTo(File(outDir, "jobscout-screenshot.png"), overwrite = true)
 
