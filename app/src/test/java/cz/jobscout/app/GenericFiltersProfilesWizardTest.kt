@@ -424,4 +424,25 @@ class GenericFiltersProfilesWizardTest {
         assertEquals(FilterConfig.defaults(), w.config)
         assertTrue(w.canProceed())
     }
+
+    @Test
+    fun profileBackgroundCheckToggleAndLegacyDeserialize() {
+        var s = ProfileState().addProfile("Brno IT", FilterConfig.defaults(), now = 10L, id = "a")
+        s = s.addProfile("Praha Remote", FilterConfig.blank(), now = 11L, id = "b", backgroundCheckEnabled = false)
+        assertTrue(s.profiles.first { it.id == "a" }.backgroundCheckEnabled)
+        assertFalse(s.profiles.first { it.id == "b" }.backgroundCheckEnabled)
+
+        s = s.setBackgroundCheckEnabled("a", false, now = 12L)
+        assertFalse(s.profiles.first { it.id == "a" }.backgroundCheckEnabled)
+
+        val restored = ProfileState.deserialize(s.serialize())!!
+        assertEquals(s, restored)
+        assertFalse(restored.profiles.first { it.id == "a" }.backgroundCheckEnabled)
+        assertFalse(restored.profiles.first { it.id == "b" }.backgroundCheckEnabled)
+
+        // Legacy serialized state without bg.<id>=... lines defaults to backgroundCheckEnabled = true
+        val legacyRaw = "wizardCompleted=true\nactive=a\nprofile=a\t10\t10\tBrno IT\n"
+        val legacyRestored = ProfileState.deserialize(legacyRaw)!!
+        assertTrue(legacyRestored.profiles.first { it.id == "a" }.backgroundCheckEnabled)
+    }
 }

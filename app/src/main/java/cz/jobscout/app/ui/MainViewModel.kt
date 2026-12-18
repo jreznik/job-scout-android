@@ -200,17 +200,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.saveFilterConfig(updated)
     }
 
-    fun saveWizardResult(editId: String?, name: String, config: FilterConfig) = viewModelScope.launch {
+    fun saveWizardResult(
+        editId: String?,
+        name: String,
+        config: FilterConfig,
+        backgroundCheckEnabled: Boolean = true
+    ) = viewModelScope.launch {
         if (editId == null) {
-            val created = repo.createProfile(name, config)
-            _statusBanner.value = "Nový profil „" + created.name + "“ byl vytvořen a aktivován."
+            val created = repo.createProfile(name, config, backgroundCheckEnabled)
+            _statusBanner.value = "Nové hledání „" + created.name + "“ bylo vytvořeno a aktivováno."
         } else {
-            repo.saveProfileEdit(editId, name, config)
-            _statusBanner.value = "Profil „" + name + "“ byl uložen."
+            repo.saveProfileEdit(editId, name, config, backgroundCheckEnabled)
+            _statusBanner.value = "Hledání „" + name.trim().ifEmpty { "Moje hledání" } + "“ bylo uloženo."
         }
     }
 
     fun switchProfile(id: String) = viewModelScope.launch { repo.switchProfile(id) }
+    fun setProfileBackgroundCheckEnabled(id: String, enabled: Boolean) = viewModelScope.launch {
+        repo.setProfileBackgroundCheckEnabled(id, enabled)
+    }
     fun renameProfile(id: String, name: String) = viewModelScope.launch { repo.renameProfile(id, name) }
     fun duplicateProfile(id: String) = viewModelScope.launch { repo.duplicateProfile(id) }
     fun deleteProfile(id: String) = viewModelScope.launch { repo.deleteProfile(id) }

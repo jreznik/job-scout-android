@@ -186,7 +186,12 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onOpenJob = vm::markRead,
                     profileState = profiles,
                     onSwitchProfile = vm::switchProfile,
-                    onNewProfile = { wizard = WizardState.forNew() },
+                    portals = portals,
+                    onTogglePortal = vm::setPortalEnabled,
+                    directCompaniesPack = vm.directCompaniesPack,
+                    onSaveSearch = vm::saveWizardResult,
+                    onToggleProfileBackgroundCheck = vm::setProfileBackgroundCheckEnabled,
+                    onDeleteProfile = vm::deleteProfile,
                     problematicSources = problematicSources,
                     onRetrySource = vm::retrySource,
                     onDisableSource = vm::disableSource,
@@ -210,26 +215,13 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onUpdateFilter = vm::updateFilterConfig
                 )
                 3 -> SettingsScreen(
-                    filterConfig = filterConfig,
                     appSettings = appSettings,
                     wifiServerUrl = wifiUrl,
-                    onUpdateFilter = vm::updateFilterConfig,
-                    onResetFilters = vm::resetFiltersToDefaults,
                     onUpdateSettings = vm::updateAppSettings,
                     onToggleWifiServer = vm::setWifiServerEnabled,
-                    profileState = profiles,
-                    onSwitchProfile = vm::switchProfile,
-                    onNewProfile = { wizard = WizardState.forNew() },
-                    onEditProfile = { id ->
-                        profiles.profiles.firstOrNull { it.id == id }?.let { wizard = WizardState.forEdit(it) }
-                    },
-                    onRenameProfile = vm::renameProfile,
-                    onDuplicateProfile = vm::duplicateProfile,
-                    onDeleteProfile = vm::deleteProfile,
                     sourceHealth = sourceHealth,
                     onRetrySource = vm::retrySource,
                     onDisableSource = vm::disableSource,
-                    directCompaniesPack = vm.directCompaniesPack,
                     dataUsageEntries = dataUsageEntries,
                     onClearDataUsage = vm::clearDataUsage,
                     aiCoreStatus = aiCoreStatus,
@@ -245,9 +237,6 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onApproveParserFix = vm::approveParserFix,
                     onRejectParserFix = vm::rejectParserFix,
                     backgroundHealth = vm.getBackgroundHealthStatus(appSettings),
-                    onCreateProfileFromNl = { name, cfg ->
-                        vm.saveWizardResult(null, name, cfg)
-                    },
                     onOpenAbout = { manualAboutOpen = true },
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

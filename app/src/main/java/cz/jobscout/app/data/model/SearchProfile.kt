@@ -1,15 +1,16 @@
 package cz.jobscout.app.data.model
 
 /**
- * A saved search profile ("Uložený typ hledání"): its own id, name and a complete,
- * independent filter configuration.
+ * A saved search profile ("Uložené hledání"): its own id, name, background check toggle,
+ * and a complete, independent filter configuration.
  */
 data class SearchProfile(
     val id: String,
     val name: String,
     val config: FilterConfig,
     val createdAt: Long = 0L,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val backgroundCheckEnabled: Boolean = true
 )
 
 /**
@@ -28,9 +29,22 @@ data class ProfileState(
         get() = activeProfile?.config ?: FilterConfig.defaults()
 
     /** Adds a NEW profile (never overwrites existing ones) and makes it active. */
-    fun addProfile(name: String, config: FilterConfig, now: Long = System.currentTimeMillis(), id: String = newId(now)): ProfileState {
+    fun addProfile(
+        name: String,
+        config: FilterConfig,
+        now: Long = System.currentTimeMillis(),
+        id: String = newId(now),
+        backgroundCheckEnabled: Boolean = true
+    ): ProfileState {
         val cleanName = uniqueName(name.ifBlank { "Nové hledání" })
-        val p = SearchProfile(id = id, name = cleanName, config = config, createdAt = now, updatedAt = now)
+        val p = SearchProfile(
+            id = id,
+            name = cleanName,
+            config = config,
+            createdAt = now,
+            updatedAt = now,
+            backgroundCheckEnabled = backgroundCheckEnabled
+        )
         return copy(profiles = profiles + p, activeProfileId = p.id, wizardCompleted = true)
     }
 
@@ -48,9 +62,12 @@ data class ProfileState(
         return copy(profiles = profiles.map { if (it.id == id) it.copy(name = clean, updatedAt = now) else it })
     }
 
+    fun setBackgroundCheckEnabled(id: String, enabled: Boolean, now: Long = System.currentTimeMillis()): ProfileState =
+        copy(profiles = profiles.map { if (it.id == id) it.copy(backgroundCheckEnabled = enabled, updatedAt = now) else it })
+
     fun duplicate(id: String, now: Long = System.currentTimeMillis()): ProfileState {
         val src = profiles.firstOrNull { it.id == id } ?: return this
-        return addProfile(src.name + " (kopie)", src.config, now)
+        return addProfile(src.name + " (kopie)", src.config, now, backgroundCheckEnabled = src.backgroundCheckEnabled)
     }
 
     /** Deletes a profile; the last remaining profile is never deleted. */
@@ -81,6 +98,7 @@ data class ProfileState(
         profiles.forEach { p ->
             sb.append("profile=").append(p.id).append('\t').append(p.createdAt).append('\t')
                 .append(p.updatedAt).append('\t').append(escape(p.name)).append('\n')
+            sb.append("bg.").append(p.id).append('=').append(p.backgroundCheckEnabled).append('\n')
             p.config.serialize().lines().forEach { line ->
                 sb.append("cfg.").append(p.id).append('.').append(line).append('\n')
             }
@@ -118,6 +136,7 @@ data class ProfileState(
             var completed = false
             var active: String? = null
             val metas = mutableListOf<Pair<String, Triple<Long, Long, String>>>()
+            val bgFlags = mutableMapOf<String, Boolean>()
             val cfgs = mutableMapOf<String, MutableMap<String, String>>()
             raw.lines().forEach { line ->
                 when {
@@ -133,6 +152,15 @@ data class ProfileState(
                             )
                         }
                     }
+                    line.startsWith("bg.") -> {
+                        val rest = line.removePrefix("bg.")
+                        val eq = rest.indexOf('=')
+                        if (eq > 0) {
+                            val id = rest.substring(0, eq)
+                            val flag = rest.substring(eq + 1).toBooleanStrictOrNull() ?: true
+                            bgFlags[id] = flag
+                        }
+                    }
                     line.startsWith("cfg.") -> {
                         val rest = line.removePrefix("cfg.")
                         val dot = rest.indexOf('.')
@@ -146,7 +174,14 @@ data class ProfileState(
                 }
             }
             val profiles = metas.map { (id, m) ->
-                SearchProfile(id, m.third, FilterConfig.fromMap(cfgs[id] ?: emptyMap()), m.first, m.second)
+                SearchProfile(
+                    id = id,
+                    name = m.third,
+                    config = FilterConfig.fromMap(cfgs[id] ?: emptyMap()),
+                    createdAt = m.first,
+                    updatedAt = m.second,
+                    backgroundCheckEnabled = bgFlags[id] ?: true
+                )
             }
             return ProfileState(profiles, active, completed)
         }

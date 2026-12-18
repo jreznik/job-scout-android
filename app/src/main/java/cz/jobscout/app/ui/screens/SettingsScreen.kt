@@ -21,17 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -39,16 +32,12 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,48 +47,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AiCoreStatus
+import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.GemmaModelVariant
+import cz.jobscout.app.data.model.NotificationMode
+import cz.jobscout.app.domain.ai.AiEngine
+import cz.jobscout.app.domain.ai.AiUsageSummary
 import cz.jobscout.app.domain.ai.InstalledModelInfo
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
 import cz.jobscout.app.domain.background.OemBackgroundGuide
 import cz.jobscout.app.domain.background.OemVendor
-import cz.jobscout.app.data.model.AppSettings
-import cz.jobscout.app.domain.packs.DirectCompaniesPack
-import cz.jobscout.app.data.model.FilterConfig
-import cz.jobscout.app.data.model.NotificationMode
-import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.theme.ScoutColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
-    filterConfig: FilterConfig,
     appSettings: AppSettings,
     wifiServerUrl: String?,
-    onUpdateFilter: ((FilterConfig) -> FilterConfig) -> Unit,
-    onResetFilters: () -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onToggleWifiServer: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
-    profileState: ProfileState = ProfileState(),
-    onSwitchProfile: (String) -> Unit = {},
-    onNewProfile: () -> Unit = {},
-    onEditProfile: (String) -> Unit = {},
-    onRenameProfile: (String, String) -> Unit = { _, _ -> },
-    onDuplicateProfile: (String) -> Unit = {},
-    onDeleteProfile: (String) -> Unit = {},
     sourceHealth: List<SourceHealthEntity> = emptyList(),
     onRetrySource: (String) -> Unit = {},
     onDisableSource: (String) -> Unit = {},
-    directCompaniesPack: DirectCompaniesPack? = null,
     dataUsageEntries: List<DataUsageEntity> = emptyList(),
     onClearDataUsage: () -> Unit = {},
     aiCoreStatus: AiCoreStatus = AiCoreStatus.UNAVAILABLE,
@@ -110,47 +85,15 @@ fun SettingsScreen(
     onCancelModelDownload: () -> Unit = {},
     onDeleteModel: () -> Unit = {},
     pendingParserFixes: List<PendingParserFixEntity> = emptyList(),
-    aiUsageSummary: cz.jobscout.app.domain.ai.AiUsageSummary = cz.jobscout.app.domain.ai.AiUsageSummary.EMPTY,
-    activeAiEngine: cz.jobscout.app.domain.ai.AiEngine = cz.jobscout.app.domain.ai.AiEngine.RULES,
+    aiUsageSummary: AiUsageSummary = AiUsageSummary.EMPTY,
+    activeAiEngine: AiEngine = AiEngine.RULES,
     onApproveParserFix: (String) -> Unit = {},
     onRejectParserFix: (String) -> Unit = {},
     backgroundHealth: BackgroundHealthStatus? = null,
-    onCreateProfileFromNl: (String, FilterConfig) -> Unit = { _, _ -> },
     onOpenAbout: () -> Unit = {}
 ) {
-    val activeProfileName = profileState.activeProfile?.name
     val context = LocalContext.current
-    var showResetDialog by remember { mutableStateOf(false) }
-    var newPositiveKw by remember { mutableStateOf("") }
-    var newNegativeKw by remember { mutableStateOf("") }
-    var newBlacklistKw by remember { mutableStateOf("") }
     var copiedNotice by remember { mutableStateOf(false) }
-
-    if (showResetDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetDialog = false },
-            title = { Text("Obnovit výchozí filtry?") },
-            text = {
-                Text("Filtry aktivního profilu se vrátí na výchozí šablonu (Brno / Jihomoravský kraj s Home office, HPP, bez směn, bez ŘP, administrativa/finance, mzda od 45 000 Kč, bez němčiny a bez agentur). Ostatní profily zůstanou beze změny.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onResetFilters()
-                        showResetDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
-                ) {
-                    Text("Obnovit výchozí")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
-                    Text("Zrušit", color = ScoutColors.InkMuted)
-                }
-            }
-        )
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -163,128 +106,13 @@ fun SettingsScreen(
             Column {
                 Text("Nastavení", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    "Všechny filtry i frekvence kontrol si můžete kdykoli upravit podle sebe.",
+                    "Kontroly na pozadí, data, notifikace, AI asistent a zdraví zdrojů.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
         }
 
-        // 0. SAVED SEARCH PROFILES
-        item {
-            SettingsCard(
-                title = "Uložené typy hledání",
-                subtitle = "Přepínejte mezi profily hledání. Nový profil přes průvodce vždy vytvoří další profil, existující lze upravit zvlášť."
-            ) {
-                ProfileManager(
-                    state = profileState,
-                    onSwitch = onSwitchProfile,
-                    onNewProfile = onNewProfile,
-                    onEdit = onEditProfile,
-                    onRename = onRenameProfile,
-                    onDuplicate = onDuplicateProfile,
-                    onDelete = onDeleteProfile
-                )
-            }
-        }
-
-        // 1. FILTERS CARD (fully editable defaults)
-        item {
-            SettingsCard(
-                title = "Filtry nabídek",
-                subtitle = "Níže jsou výchozí startovní filtry — nic není napevno. Kterýkoli můžete vypnout, upravit nebo doplnit o vlastní slova."
-            ) {
-                Text(
-                    "Upravujete filtry aktivního profilu" + (activeProfileName?.let { " „$it“" } ?: "") + ". Každý profil má vlastní nezávislé nastavení.",
-                    style = MaterialTheme.typography.bodyMedium, color = ScoutColors.ForestDark
-                )
-                Spacer(Modifier.height(6.dp))
-                LocalityEditor(filterConfig, onUpdateFilter)
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                RadiusEditor(filterConfig, onUpdateFilter)
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                HomeOfficeEditor(filterConfig, onUpdateFilter)
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                FieldEditor(filterConfig, onUpdateFilter)
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                EmploymentEditor(filterConfig, onUpdateFilter)
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                LanguageEditor(filterConfig, onUpdateFilter)
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                OtherCriteriaEditor(filterConfig, onUpdateFilter)
-                HorizontalDivider(color = ScoutColors.CardBorder)
-
-                FilterToggleRow(
-                    title = "Pouze přímý zaměstnavatel (bez agentur)",
-                    subtitle = "Vyřadí známé personální agentury a vámi zablokované firmy",
-                    checked = filterConfig.excludeAgencies,
-                    onCheckedChange = { v -> onUpdateFilter { it.copy(excludeAgencies = v) } }
-                )
-                if (filterConfig.excludeAgencies) {
-                    KeywordChipEditor(
-                        label = "Blacklist agentur a firem",
-                        placeholder = "Přidat firmu na blacklist...",
-                        inputValue = newBlacklistKw,
-                        onInputChange = { newBlacklistKw = it },
-                        items = filterConfig.agencyBlacklist,
-                        onAdd = { kw ->
-                            onUpdateFilter { it.copy(agencyBlacklist = (it.agencyBlacklist + kw.lowercase()).distinct()) }
-                            newBlacklistKw = ""
-                        },
-                        onRemove = { kw ->
-                            onUpdateFilter { it.copy(agencyBlacklist = it.agencyBlacklist - kw) }
-                        }
-                    )
-                }
-
-                HorizontalDivider(color = ScoutColors.CardBorder)
-
-                Spacer(Modifier.height(6.dp))
-                KeywordChipEditor(
-                    label = "Vlastní vyloučená slova (stopky)",
-                    placeholder = "Např. recepce, call centrum, obchod...",
-                    inputValue = newNegativeKw,
-                    onInputChange = { newNegativeKw = it },
-                    items = filterConfig.customNegativeKeywords,
-                    onAdd = { kw ->
-                        onUpdateFilter { it.copy(customNegativeKeywords = (it.customNegativeKeywords + kw).distinct()) }
-                        newNegativeKw = ""
-                    },
-                    onRemove = { kw ->
-                        onUpdateFilter { it.copy(customNegativeKeywords = it.customNegativeKeywords - kw) }
-                    }
-                )
-
-                Spacer(Modifier.height(6.dp))
-                KeywordChipEditor(
-                    label = "Vlastní požadovaná slova (volitelné)",
-                    placeholder = "Pokud přidáte, inzerát musí obsahovat aspoň jedno...",
-                    inputValue = newPositiveKw,
-                    onInputChange = { newPositiveKw = it },
-                    items = filterConfig.customPositiveKeywords,
-                    onAdd = { kw ->
-                        onUpdateFilter { it.copy(customPositiveKeywords = (it.customPositiveKeywords + kw).distinct()) }
-                        newPositiveKw = ""
-                    },
-                    onRemove = { kw ->
-                        onUpdateFilter { it.copy(customPositiveKeywords = it.customPositiveKeywords - kw) }
-                    }
-                )
-
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { showResetDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, ScoutColors.CardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp), tint = ScoutColors.InkPrimary)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Obnovit výchozí filtry", color = ScoutColors.InkPrimary)
-                }
-            }
-        }
-
-        // 2. NOTIFICATIONS & CHECK FREQUENCY CARD
+        // 1. NOTIFICATIONS & BACKGROUND CHECK SCHEDULE
         item {
             SettingsCard(
                 title = "Upozornění a frekvence kontrol",
@@ -362,7 +190,12 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, ScoutColors.CardBorder)
                     ) {
-                        Icon(Icons.Outlined.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp), tint = ScoutColors.ForestPrimary)
+                        Icon(
+                            Icons.Outlined.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = ScoutColors.ForestPrimary
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text("Povolit notifikace v Androidu", color = ScoutColors.ForestPrimary)
                     }
@@ -393,7 +226,7 @@ fun SettingsScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                FilterToggleRow(
+                SettingsToggleRow(
                     title = "Kontrolovat jen na Wi-Fi",
                     subtitle = if (appSettings.wifiOnly) "Aktuálně: pouze Wi-Fi" else "Aktuálně: Wi-Fi i mobilní data (výchozí)",
                     checked = appSettings.wifiOnly,
@@ -402,13 +235,78 @@ fun SettingsScreen(
             }
         }
 
-        // 3. WINDOWS WI-FI SHARING CARD
+        // 2. OEM BACKGROUND RELIABILITY GUIDE
+        item {
+            val effectiveBgHealth = backgroundHealth ?: BackgroundHealthStatus(
+                vendor = OemVendor.detect(),
+                batteryUnrestricted = OemBackgroundGuide.isIgnoringBatteryOptimizations(context),
+                workManagerScheduled = false,
+                lastBackgroundRunAt = appSettings.lastBackgroundCheckAt,
+                lastBackgroundRunStatus = appSettings.lastBackgroundCheckStatus
+            )
+            OemBackgroundGuideCard(health = effectiveBgHealth)
+        }
+
+        // 3. NETWORK MODE & MONTHLY MOBILE DATA CAP
+        item {
+            NetworkAndDataSavingCard(
+                appSettings = appSettings,
+                onUpdateSettings = onUpdateSettings
+            )
+        }
+
+        // 4. DATA USAGE TELEMETRY
+        item {
+            DataUsageTelemetryCard(
+                entries = dataUsageEntries,
+                onClearStats = onClearDataUsage
+            )
+        }
+
+        // 5. AI ASSISTANT (GEMMA) & HONEST PROVENANCE SUMMARY
+        item {
+            GemmaAiAssistantCard(
+                aiCoreStatus = aiCoreStatus,
+                installedModel = installedModel,
+                downloadProgress = modelDownloadProgress,
+                appSettings = appSettings,
+                onUpdateSettings = onUpdateSettings,
+                onStartDownload = onStartModelDownload,
+                onPauseDownload = onPauseModelDownload,
+                onCancelDownload = onCancelModelDownload,
+                onDeleteModel = onDeleteModel,
+                aiUsage = aiUsageSummary,
+                activeEngine = activeAiEngine
+            )
+        }
+
+        // 6. SELF-HEALING PARSER REVIEW
+        item {
+            PendingParserFixesCard(
+                fixes = pendingParserFixes,
+                onApprove = onApproveParserFix,
+                onReject = onRejectParserFix
+            )
+        }
+
+        // 7. SOURCE HEALTH & COOLDOWNS
+        item {
+            SourceHealthSettingsCard(
+                cooldownOption = appSettings.sourceCooldownOption,
+                onSelectCooldown = { opt -> onUpdateSettings { it.copy(sourceCooldownOption = opt) } },
+                sourceHealth = sourceHealth,
+                onRetrySource = onRetrySource,
+                onDisableSource = onDisableSource
+            )
+        }
+
+        // 8. WINDOWS WI-FI SHARING
         item {
             SettingsCard(
                 title = "Sdílet na Windows (Wi-Fi)",
                 subtitle = "Prohlížejte si nabídky pohodlně na velké obrazovce počítače na stejné domácí Wi-Fi — bez hostingu a bez instalace."
             ) {
-                FilterToggleRow(
+                SettingsToggleRow(
                     title = "Zapnout lokální web na Wi-Fi",
                     subtitle = "Po zapnutí otevřete adresu níže v Chrome nebo Edge na Windows",
                     checked = appSettings.wifiServerEnabled,
@@ -449,84 +347,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. BATTERY OPTIMIZATION (MOTOROLA)
-        item {
-            SourceHealthSettingsCard(
-                cooldownOption = appSettings.sourceCooldownOption,
-                onSelectCooldown = { opt -> onUpdateSettings { it.copy(sourceCooldownOption = opt) } },
-                sourceHealth = sourceHealth,
-                onRetrySource = onRetrySource,
-                onDisableSource = onDisableSource
-            )
-        }
-
-        item {
-            ProfileWeightedRulesCard(
-                filterConfig = filterConfig,
-                onUpdateFilter = onUpdateFilter,
-                onCreateProfileFromNl = onCreateProfileFromNl
-            )
-        }
-
-        item {
-            PendingParserFixesCard(
-                fixes = pendingParserFixes,
-                onApprove = onApproveParserFix,
-                onReject = onRejectParserFix
-            )
-        }
-
-        item {
-            NetworkAndDataSavingCard(
-                appSettings = appSettings,
-                onUpdateSettings = onUpdateSettings
-            )
-        }
-
-        item {
-            DataUsageTelemetryCard(
-                entries = dataUsageEntries,
-                onClearStats = onClearDataUsage
-            )
-        }
-
-        item {
-            GemmaAiAssistantCard(
-                aiCoreStatus = aiCoreStatus,
-                installedModel = installedModel,
-                downloadProgress = modelDownloadProgress,
-                appSettings = appSettings,
-                onUpdateSettings = onUpdateSettings,
-                onStartDownload = onStartModelDownload,
-                onPauseDownload = onPauseModelDownload,
-                onCancelDownload = onCancelModelDownload,
-                onDeleteModel = onDeleteModel,
-                aiUsage = aiUsageSummary,
-                activeEngine = activeAiEngine
-            )
-        }
-
-        if (directCompaniesPack != null) {
-            item {
-                DirectCompaniesSelectorCard(
-                    pack = directCompaniesPack,
-                    filterConfig = filterConfig,
-                    onUpdateFilter = onUpdateFilter
-                )
-            }
-        }
-
-        item {
-            val effectiveBgHealth = backgroundHealth ?: BackgroundHealthStatus(
-                vendor = OemVendor.detect(),
-                batteryUnrestricted = OemBackgroundGuide.isIgnoringBatteryOptimizations(context),
-                workManagerScheduled = false,
-                lastBackgroundRunAt = appSettings.lastBackgroundCheckAt,
-                lastBackgroundRunStatus = appSettings.lastBackgroundCheckStatus
-            )
-            OemBackgroundGuideCard(health = effectiveBgHealth)
-        }
-
+        // 9. ABOUT
         item {
             AboutSettingsEntryCard(onOpenAbout = onOpenAbout)
         }
@@ -556,7 +377,7 @@ private fun SettingsCard(
 }
 
 @Composable
-private fun FilterToggleRow(
+private fun SettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -566,7 +387,6 @@ private fun FilterToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
@@ -581,68 +401,5 @@ private fun FilterToggleRow(
                 checkedTrackColor = ScoutColors.ForestPrimary
             )
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun KeywordChipEditor(
-    label: String,
-    placeholder: String,
-    inputValue: String,
-    onInputChange: (String) -> Unit,
-    items: List<String>,
-    onAdd: (String) -> Unit,
-    onRemove: (String) -> Unit
-) {
-    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = inputValue,
-                onValueChange = onInputChange,
-                placeholder = { Text(placeholder) },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ScoutColors.ForestPrimary,
-                    unfocusedBorderColor = ScoutColors.CardBorder
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedButton(
-                onClick = {
-                    val clean = inputValue.trim()
-                    if (clean.isNotEmpty()) onAdd(clean)
-                },
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = "Přidat", tint = ScoutColors.ForestPrimary)
-            }
-        }
-        if (items.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items.forEach { kw ->
-                    InputChip(
-                        selected = false,
-                        onClick = { onRemove(kw) },
-                        label = { Text(kw) },
-                        trailingIcon = {
-                            Icon(Icons.Outlined.Close, contentDescription = "Odebrat", modifier = Modifier.size(16.dp))
-                        }
-                    )
-                }
-            }
-        }
     }
 }

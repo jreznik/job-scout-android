@@ -28,6 +28,17 @@ class JobCheckWorker(
         val app = applicationContext as? JobScoutApp ?: return Result.success()
         val repo = app.repository
         return try {
+            val activeProfile = repo.getProfileState().activeProfile
+            if (activeProfile != null && !activeProfile.backgroundCheckEnabled) {
+                val settings = repo.getAppSettings()
+                repo.saveAppSettings(
+                    settings.copy(
+                        lastBackgroundCheckAt = System.currentTimeMillis(),
+                        lastBackgroundCheckStatus = "Pozastaveno — hledání „" + activeProfile.name + "“ má vypnutou kontrolu na pozadí"
+                    )
+                )
+                return Result.success()
+            }
             val check = repo.runCheckNow(respectWaitDelay = true)
             val settings = repo.getAppSettings()
             val statusMsg = "OK — zkontrolováno " + check.checkedPortals + " portálů" +

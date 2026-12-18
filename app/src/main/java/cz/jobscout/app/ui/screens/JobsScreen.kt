@@ -24,11 +24,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,7 +61,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
+import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
+import cz.jobscout.app.data.model.FilterConfig
+import cz.jobscout.app.data.model.SearchProfile
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import cz.jobscout.app.data.model.JobSortOption
@@ -84,7 +92,12 @@ fun JobsScreen(
     onOpenJob: (String) -> Unit,
     profileState: ProfileState = ProfileState(),
     onSwitchProfile: (String) -> Unit = {},
-    onNewProfile: () -> Unit = {},
+    portals: List<PortalStateEntity> = emptyList(),
+    onTogglePortal: (String, Boolean) -> Unit = { _, _ -> },
+    directCompaniesPack: DirectCompaniesPack? = null,
+    onSaveSearch: (editId: String?, name: String, config: FilterConfig, backgroundCheckEnabled: Boolean) -> Unit = { _, _, _, _ -> },
+    onToggleProfileBackgroundCheck: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteProfile: (String) -> Unit = {},
     problematicSources: List<SourceHealthEntity> = emptyList(),
     onRetrySource: (String) -> Unit = {},
     onDisableSource: (String) -> Unit = {},
@@ -95,6 +108,39 @@ fun JobsScreen(
     var query by remember { mutableStateOf("") }
     var onlyHomeOffice by remember { mutableStateOf(false) }
     var detailJob by remember { mutableStateOf<JobListingEntity?>(null) }
+    var showSearchesSheet by remember { mutableStateOf(false) }
+    // null = closed; Pair(true, profile) = editing existing; Pair(true, null) = creating new
+    var editorOpen by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<SearchProfile?>(null) }
+
+    if (showSearchesSheet) {
+        SavedSearchesBottomSheet(
+            state = profileState,
+            onDismiss = { showSearchesSheet = false },
+            onSelectSearch = onSwitchProfile,
+            onToggleBackgroundCheck = onToggleProfileBackgroundCheck,
+            onEditSearch = { target ->
+                editingProfile = target
+                editorOpen = true
+            },
+            onDeleteSearch = onDeleteProfile,
+            onCreateNewSearch = {
+                editingProfile = null
+                editorOpen = true
+            }
+        )
+    }
+
+    if (editorOpen) {
+        SavedSearchEditorDialog(
+            initialProfile = editingProfile,
+            portals = portals,
+            onTogglePortal = onTogglePortal,
+            directCompaniesPack = directCompaniesPack,
+            onDismiss = { editorOpen = false },
+            onSave = onSaveSearch
+        )
+    }
 
     detailJob?.let { selected ->
         JobDetailDialog(
@@ -169,11 +215,86 @@ fun JobsScreen(
         }
 
         item {
-            ProfileSwitcher(
-                state = profileState,
-                onSwitch = onSwitchProfile,
-                onNewProfile = onNewProfile
-            )
+            val active = profileState.activeProfile
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ScoutColors.ForestLight,
+                    border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { showSearchesSheet = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Outlined.Tune,
+                            contentDescription = null,
+                            tint = ScoutColors.ForestDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = active?.name ?: "Uložená hledání",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ScoutColors.ForestDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val countLabel = if (profileState.profiles.size > 1) {
+                                "${profileState.profiles.size} uložených hledání"
+                            } else {
+                                "Aktivní hledání"
+                            }
+                            val bgNote = if (active != null && !active.backgroundCheckEnabled) {
+                                " · na pozadí vypnuto"
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = countLabel + bgNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ScoutColors.InkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "Vybrat uložené hledání",
+                            tint = ScoutColors.ForestDark,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        editingProfile = active
+                        editorOpen = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Edit,
+                        contentDescription = null,
+                        tint = ScoutColors.ForestPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Upravit", color = ScoutColors.ForestPrimary)
+                }
+            }
         }
 
         if (problematicSources.isNotEmpty()) {

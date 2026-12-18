@@ -148,13 +148,30 @@ class JobScoutRepository(context: Context) {
         }
     }
 
-    suspend fun createProfile(name: String, config: FilterConfig): SearchProfile {
-        val state = mutateProfiles { it.addProfile(name, config) }
+    suspend fun createProfile(
+        name: String,
+        config: FilterConfig,
+        backgroundCheckEnabled: Boolean = true
+    ): SearchProfile {
+        val state = mutateProfiles { it.addProfile(name, config, backgroundCheckEnabled = backgroundCheckEnabled) }
         return state.activeProfile!!
     }
 
-    suspend fun saveProfileEdit(id: String, name: String, config: FilterConfig) {
-        mutateProfiles { it.updateConfig(id, config).rename(id, name) }
+    suspend fun saveProfileEdit(
+        id: String,
+        name: String,
+        config: FilterConfig,
+        backgroundCheckEnabled: Boolean = true
+    ) {
+        mutateProfiles {
+            it.updateConfig(id, config)
+                .rename(id, name)
+                .setBackgroundCheckEnabled(id, backgroundCheckEnabled)
+        }
+    }
+
+    suspend fun setProfileBackgroundCheckEnabled(id: String, enabled: Boolean) {
+        mutateProfiles(reEvaluate = false) { it.setBackgroundCheckEnabled(id, enabled) }
     }
 
     suspend fun switchProfile(id: String) {

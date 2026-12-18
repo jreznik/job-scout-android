@@ -80,96 +80,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ProfileWeightedRulesCard(
-    filterConfig: FilterConfig,
-    onUpdateFilter: ((FilterConfig) -> FilterConfig) -> Unit,
-    onCreateProfileFromNl: (name: String, config: FilterConfig) -> Unit
-) {
-    var mustInput by remember { mutableStateOf("") }
-    var niceInput by remember { mutableStateOf("") }
-    var dealInput by remember { mutableStateOf("") }
-    var showNlDialog by remember { mutableStateOf(false) }
-
-    if (showNlDialog) {
-        NaturalLanguageProfileDialog(
-            onDismiss = { showNlDialog = false },
-            onSaveProfile = { name, cfg ->
-                onCreateProfileFromNl(name, cfg)
-                showNlDialog = false
-            }
-        )
-    }
-
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = ScoutColors.CardSurface),
-        border = BorderStroke(1.dp, ScoutColors.CardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Pravidla hodnocení profilu", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Vážená pravidla pro výpočet shody 0–100 %: povinná (Musí platit), zvýhodněná (Výhoda) a vylučující (Vyloučit).",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = { showNlDialog = true },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Popiš profil vlastními slovy (česky)", color = ScoutColors.ForestPrimary)
-            }
-
-            Spacer(Modifier.height(10.dp))
-            RuleChipListEditor(
-                label = "Musí platit (povinné)",
-                placeholder = "např. SAP, Excel, účetnictví",
-                input = mustInput,
-                onInput = { mustInput = it },
-                items = filterConfig.mustHaveKeywords,
-                onAdd = { kw ->
-                    onUpdateFilter { it.copy(mustHaveKeywords = (it.mustHaveKeywords + kw).distinct()) }
-                    mustInput = ""
-                },
-                onRemove = { kw -> onUpdateFilter { it.copy(mustHaveKeywords = it.mustHaveKeywords - kw) } }
-            )
-            RuleChipListEditor(
-                label = "Výhoda (zvyšuje hodnocení)",
-                placeholder = "např. multisport, flexibilní, angličtina",
-                input = niceInput,
-                onInput = { niceInput = it },
-                items = filterConfig.niceToHaveKeywords,
-                onAdd = { kw ->
-                    onUpdateFilter { it.copy(niceToHaveKeywords = (it.niceToHaveKeywords + kw).distinct()) }
-                    niceInput = ""
-                },
-                onRemove = { kw -> onUpdateFilter { it.copy(niceToHaveKeywords = it.niceToHaveKeywords - kw) } }
-            )
-            RuleChipListEditor(
-                label = "Vyloučit (Deal-breaker)",
-                placeholder = "např. call centrum, směny, MLM",
-                input = dealInput,
-                onInput = { dealInput = it },
-                items = filterConfig.dealBreakerKeywords,
-                onAdd = { kw ->
-                    onUpdateFilter { it.copy(dealBreakerKeywords = (it.dealBreakerKeywords + kw).distinct()) }
-                    dealInput = ""
-                },
-                onRemove = { kw -> onUpdateFilter { it.copy(dealBreakerKeywords = it.dealBreakerKeywords - kw) } }
-            )
-        }
-    }
-}
-
 @Composable
 fun NaturalLanguageProfileDialog(
     onDismiss: () -> Unit,
-    onSaveProfile: (name: String, config: FilterConfig) -> Unit
+    onSaveProfile: (name: String, config: FilterConfig) -> Unit,
+    confirmLabel: String = "Uložit profil"
 ) {
     var prompt by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<NaturalLanguageProfilePreview?>(null) }
@@ -236,7 +151,7 @@ fun NaturalLanguageProfileDialog(
                 enabled = preview != null,
                 colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
             ) {
-                Text("Uložit profil")
+                Text(confirmLabel)
             }
         },
         dismissButton = {
@@ -776,7 +691,7 @@ fun AboutSettingsEntryCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RuleChipListEditor(
+fun RuleChipListEditor(
     label: String,
     placeholder: String,
     input: String,
