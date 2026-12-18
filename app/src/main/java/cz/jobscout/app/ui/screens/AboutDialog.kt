@@ -31,7 +31,7 @@ object AboutDialogConstants {
 
 @Composable
 fun AboutDialog(
-    versionName: String = "0.3",
+    versionName: String = "0.5",
     onDismiss: () -> Unit
 ) {
     AlertDialog(

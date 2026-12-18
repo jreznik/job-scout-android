@@ -11,6 +11,7 @@ import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
+import cz.jobscout.app.data.model.ApplicationStatus
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.JobSortOption
@@ -32,6 +33,7 @@ import cz.jobscout.app.domain.background.OemVendor
 import cz.jobscout.app.domain.network.DataUsageInterceptor
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.domain.scoring.JobScoringEngine
+import cz.jobscout.app.domain.security.SecretRedactor
 import cz.jobscout.app.server.LocalWifiServer
 import cz.jobscout.app.worker.WorkScheduler
 import kotlinx.coroutines.CancellationException
@@ -191,7 +193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _statusBanner.value = "Chyba při kontrole: " + (t.message ?: t::class.simpleName ?: "neznámá chyba")
+                _statusBanner.value = "Chyba při kontrole: " + SecretRedactor.redact(t.message ?: t::class.simpleName ?: "neznámá chyba")
             } finally {
                 _isChecking.value = false
                 refreshActiveAiEngine()
@@ -207,6 +209,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _statusBanner.value = "Firma „" + company + "“ přidána do blacklistu a její nabídky skryty."
     }
     fun markRead(id: String) = viewModelScope.launch { repo.markRead(id) }
+    fun updateApplicationStatus(id: String, status: ApplicationStatus) = viewModelScope.launch {
+        repo.updateApplicationStatus(id, status)
+    }
+    suspend fun fetchFullJobDescription(job: JobListingEntity, forceRefresh: Boolean = false): JobListingEntity =
+        repo.fetchFullJobDescription(job, forceRefresh)
 
     fun setPortalEnabled(portalId: String, enabled: Boolean) = viewModelScope.launch {
         repo.setPortalEnabled(portalId, enabled)

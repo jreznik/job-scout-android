@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Block
@@ -54,7 +52,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,8 +66,6 @@ import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.SearchProfile
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
@@ -78,11 +73,12 @@ import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.HrJargonReport
 import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
-import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
-import kotlinx.coroutines.launch
 import cz.jobscout.app.ui.theme.AiBadgeColors
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.data.model.ApplicationStatus
+import cz.jobscout.app.domain.filter.JobSearchEngine
+import cz.jobscout.app.ui.ExternalBrowserHelper
 import cz.jobscout.app.ui.PortalWebViewActivity
 import cz.jobscout.app.ui.theme.ScoutColors
 
@@ -113,12 +109,15 @@ fun JobsScreen(
     onSelectSort: (JobSortOption) -> Unit = {},
     activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
     onParseNaturalLanguageProfile: (suspend (String) -> NaturalLanguageProfilePreview)? = null,
-    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null
+    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null,
+    onUpdateApplicationStatus: (String, ApplicationStatus) -> Unit = { _, _ -> },
+    onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var onlyHomeOffice by remember { mutableStateOf(false) }
-    var detailJob by remember { mutableStateOf<JobListingEntity?>(null) }
+    var onlyFreshToday by remember { mutableStateOf(false) }
+    var detailJobId by remember { mutableStateOf<String?>(null) }
     var showSearchesSheet by remember { mutableStateOf(false) }
     // null = closed; Pair(true, profile) = editing existing; Pair(true, null) = creating new
     var editorOpen by remember { mutableStateOf(false) }
@@ -153,34 +152,52 @@ fun JobsScreen(
         )
     }
 
+    val detailJob = remember(jobs, detailJobId) {
+        detailJobId?.let { id -> jobs.firstOrNull { it.id == id } }
+    }
+
     detailJob?.let { selected ->
-        JobDetailDialog(
+        JobDetailSheet(
             job = selected,
-            onDismiss = { detailJob = null },
-            onOpenUrl = { url, title ->
+            onDismiss = { detailJobId = null },
+            onOpenInApp = { url, title ->
                 onOpenJob(selected.id)
                 context.startActivity(
                     PortalWebViewActivity.createIntent(context = context, url = url, title = title)
                 )
             },
+            onOpenInChrome = { url ->
+                onOpenJob(selected.id)
+                ExternalBrowserHelper.openInChrome(context, url)
+            },
+            onShare = { ExternalBrowserHelper.shareJob(context, selected) },
             onToggleFavorite = { onToggleFavorite(selected.id) },
             onHide = {
                 onHideJob(selected.id)
-                detailJob = null
+                detailJobId = null
             },
+            onBlacklistCompany = { company ->
+                onBlacklistCompany(company)
+                detailJobId = null
+            },
+            onUpdateApplicationStatus = { status ->
+                onUpdateApplicationStatus(selected.id, status)
+            },
+            onFetchFullDescription = onFetchFullDescription,
             activeAiResolution = activeAiResolution,
             onExplainJobWithAi = onExplainJobWithAi
         )
     }
 
-    val filtered = remember(jobs, query, onlyHomeOffice) {
-        val q = query.trim().lowercase()
+    val freshTodayCount = remember(jobs) {
+        jobs.count { JobSearchEngine.isFreshToday(it) }
+    }
+
+    val filtered = remember(jobs, query, onlyHomeOffice, onlyFreshToday) {
         jobs.filter { job ->
             if (onlyHomeOffice && !job.hasHomeOffice) return@filter false
-            if (q.isEmpty()) return@filter true
-            (job.title + " " + job.company + " " + job.location + " " + job.salaryText)
-                .lowercase()
-                .contains(q)
+            if (onlyFreshToday && !JobSearchEngine.isFreshToday(job)) return@filter false
+            JobSearchEngine.matchesQuery(job, query)
         }
     }
 
@@ -199,8 +216,13 @@ fun JobsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Nabídky práce", style = MaterialTheme.typography.headlineMedium)
+                    val countText = if (query.isNotBlank() || onlyHomeOffice || onlyFreshToday) {
+                        "Nalezeno ${filtered.size} z ${jobs.size} nabídek"
+                    } else {
+                        "${filtered.size} vyhovujících nabídek"
+                    }
                     Text(
-                        text = "${filtered.size} vyhovujících nabídek",
+                        text = countText,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -356,8 +378,15 @@ fun JobsScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Hledat pozici, firmu nebo město...") },
+                    placeholder = { Text("Hledat v inzerátech (pozice, firma, popis, mzda)...") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Vymazat hledání")
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -380,6 +409,15 @@ fun JobsScreen(
                             selectedContainerColor = ScoutColors.ForestLight,
                             selectedLabelColor = ScoutColors.ForestDark,
                             selectedLeadingIconColor = ScoutColors.ForestDark
+                        )
+                    )
+                    FilterChip(
+                        selected = onlyFreshToday,
+                        onClick = { onlyFreshToday = !onlyFreshToday },
+                        label = { Text(if (freshTodayCount > 0) "Nové dnes ($freshTodayCount)" else "Nové dnes") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ScoutColors.ForestLight,
+                            selectedLabelColor = ScoutColors.ForestDark
                         )
                     )
                     JobSortOption.entries.forEach { opt ->
@@ -431,7 +469,7 @@ fun JobsScreen(
                             )
                         )
                     },
-                    onOpenDetail = { detailJob = job },
+                    onOpenDetail = { detailJobId = job.id },
                     onToggleFavorite = { onToggleFavorite(job.id) },
                     onHide = { onHideJob(job.id) },
                     onBlacklist = { if (job.company.isNotBlank()) onBlacklistCompany(job.company) }
@@ -540,6 +578,23 @@ private fun JobCard(
                         bg = ScoutColors.ForestLight,
                         ink = ScoutColors.ForestDark,
                         border = Color(0xFFC7E6D8)
+                    )
+                }
+                val appStatus = ApplicationStatus.fromId(job.applicationStatus)
+                if (appStatus != ApplicationStatus.NEW) {
+                    BenefitBadge(
+                        text = appStatus.labelCz,
+                        bg = Color(0xFFEEF2FF),
+                        ink = Color(0xFF3730A3),
+                        border = Color(0xFFC7D2FE)
+                    )
+                }
+                if (job.contractType.isNotBlank()) {
+                    BenefitBadge(
+                        text = job.contractType,
+                        bg = ScoutColors.PaperBg,
+                        ink = ScoutColors.InkPrimary,
+                        border = ScoutColors.CardBorder
                     )
                 }
                 if (job.isDirectEmployer) {
@@ -663,178 +718,4 @@ fun BenefitBadge(text: String, bg: Color, ink: Color, border: Color) {
             )
         }
     }
-}
-
-@Composable
-private fun JobDetailDialog(
-    job: JobListingEntity,
-    onDismiss: () -> Unit,
-    onOpenUrl: (url: String, title: String) -> Unit,
-    onToggleFavorite: () -> Unit,
-    onHide: () -> Unit,
-    activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
-    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null
-) {
-    val sources = remember(job.mergedSourcesJson, job.portalId, job.url) {
-        val parsed = JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
-        if (parsed.isNotEmpty()) parsed
-        else listOf(
-            cz.jobscout.app.domain.dedup.MergedSource(
-                sourceId = job.portalId,
-                sourceName = JobDeduplicator.sourceDisplayName(job.portalId),
-                url = job.url,
-                postedAt = job.fetchedAt,
-                salaryText = job.salaryText,
-                directEmployer = job.isDirectEmployer
-            )
-        )
-    }
-    val scope = rememberCoroutineScope()
-    var jargon by remember(job.id, job.snippet, job.salaryText) {
-        mutableStateOf(OnDeviceJobOrchestrator.evaluateHrJargon(job))
-    }
-    var isExplainingWithAi by remember(job.id) { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(job.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    job.company.ifBlank { "Zaměstnavatel neuveden" } +
-                        (if (job.location.isNotBlank()) " · " + job.location else ""),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                AiProvenance.jobCardBadge(job)?.let { badge ->
-                    Text(
-                        badge.removePrefix("✦ ").let { "✦ AI model pomohl s touto nabídkou: $it" },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = AiBadgeColors.Ink
-                    )
-                }
-                if (job.matchScore > 0) {
-                    Text(
-                        "Hodnocení shody: " + job.matchScore + " %",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ScoutColors.ForestPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                if (job.scoreReasons.isNotBlank()) {
-                    Text(
-                        job.scoreReasons.split("|").filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ScoutColors.InkMuted
-                    )
-                }
-                if (job.snippet.isNotBlank()) {
-                    Text(job.snippet.take(260), style = MaterialTheme.typography.bodySmall)
-                }
-
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                Text("Nalezené zdroje (" + sources.size + ")", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                sources.forEach { src ->
-                    TextButton(
-                        onClick = { onOpenUrl(src.url, job.title) },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            src.sourceName +
-                                (if (src.directEmployer) " (přímo od firmy)" else "") +
-                                (if (src.salaryText.isNotBlank()) " · " + src.salaryText else ""),
-                            color = ScoutColors.ForestPrimary
-                        )
-                    }
-                }
-
-                val showChargingPausedNote = !activeAiResolution.ready &&
-                    activeAiResolution.statusNoteCz.contains("nabíjení", ignoreCase = true)
-                if (jargon.summaryCz.isNotBlank() || jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty() || jargon.statusNoteCz.isNotBlank() || (activeAiResolution.ready && onExplainJobWithAi != null) || showChargingPausedNote) {
-                    HorizontalDivider(color = ScoutColors.CardBorder)
-                    Text("Shrnutí a překladač HR žargonu", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        AiProvenance.outputProvenanceLine(jargon.engine, jargon.modelId),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (jargon.engine.isModel) AiBadgeColors.Ink else ScoutColors.InkMuted
-                    )
-                    if (jargon.summaryCz.isNotBlank()) {
-                        Text(jargon.summaryCz, style = MaterialTheme.typography.bodySmall)
-                    }
-                    jargon.translations.forEach { tr ->
-                        Text("• " + tr.phrase + ": " + tr.plainCzechMeaning, style = MaterialTheme.typography.bodySmall)
-                    }
-                    jargon.unclearCriteriaNotes.forEach { note ->
-                        Text("• " + note, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
-                    }
-                    if (activeAiResolution.ready && onExplainJobWithAi != null && !jargon.engine.isModel) {
-                        OutlinedButton(
-                            onClick = {
-                                if (isExplainingWithAi) return@OutlinedButton
-                                isExplainingWithAi = true
-                                scope.launch {
-                                    try {
-                                        jargon = onExplainJobWithAi(job)
-                                    } catch (t: Throwable) {
-                                        jargon = jargon.copy(
-                                            statusNoteCz = "AI vysvětlení selhalo: " + (t.message?.take(120) ?: "neznámá chyba")
-                                        )
-                                    } finally {
-                                        isExplainingWithAi = false
-                                    }
-                                }
-                            },
-                            enabled = !isExplainingWithAi
-                        ) {
-                            if (isExplainingWithAi) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Zpracovávám pomocí " + activeAiResolution.engine.shortLabel + "...")
-                            } else {
-                                Text("✦ Vysvětlit pomocí " + activeAiResolution.engine.shortLabel, color = AiBadgeColors.Ink)
-                            }
-                        }
-                    } else if (showChargingPausedNote && !jargon.engine.isModel && jargon.statusNoteCz.isBlank()) {
-                        Text(
-                            activeAiResolution.statusNoteCz,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ScoutColors.InkMuted
-                        )
-                    }
-                    if (jargon.statusNoteCz.isNotBlank()) {
-                        Text(
-                            jargon.statusNoteCz,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF9A3412)
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onOpenUrl(job.url, job.title) },
-                colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
-            ) {
-                Text("Otevřít inzerát")
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onToggleFavorite) {
-                    Text(if (job.isFavorite) "Odebrat z oblíbených" else "Oblíbené")
-                }
-                TextButton(onClick = onHide) {
-                    Text("Skrýt", color = ScoutColors.InkMuted)
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Zavřít", color = ScoutColors.InkMuted)
-                }
-            }
-        }
-    )
 }

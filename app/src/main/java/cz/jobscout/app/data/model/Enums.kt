@@ -119,7 +119,7 @@ enum class PortalId(
         domain = "www.volnamista.cz",
         loginUrl = "https://www.volnamista.cz/",
         searchUrls = listOf(
-            "https://www.volnamista.cz/hledani-prace?region=jihomoravsky-kraj&q=administrativa"
+            "https://www.volnamista.cz/prace/brno?q=administrativa"
         ),
         requiresLogin = false,
         defaultEnabled = false,
@@ -132,7 +132,7 @@ enum class PortalId(
         domain = "www.pracezarohem.cz",
         loginUrl = "https://www.pracezarohem.cz/",
         searchUrls = listOf(
-            "https://www.pracezarohem.cz/nabidky/brno/"
+            "https://www.pracezarohem.cz/nabidky/jihomoravsky/brno-mesto"
         ),
         requiresLogin = false,
         defaultEnabled = false,
@@ -255,4 +255,20 @@ enum class AiCoreStatus(val labelCz: String) {
     DOWNLOADABLE("Lze stáhnout přes AICore"),
     DOWNLOADING("Stahuje se v systému"),
     UNAVAILABLE("Nedostupný — použije se LiteRT-LM");
+}
+
+enum class ApplicationStatus(
+    val id: String,
+    val labelCz: String
+) {
+    NEW("NEW", "Nová"),
+    SAVED("SAVED", "Uloženo"),
+    APPLIED("APPLIED", "Posláno CV"),
+    INTERVIEW("INTERVIEW", "Pohovor"),
+    REJECTED("REJECTED", "Zamítnuto");
+
+    companion object {
+        fun fromId(id: String?): ApplicationStatus =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) } ?: NEW
+    }
 }

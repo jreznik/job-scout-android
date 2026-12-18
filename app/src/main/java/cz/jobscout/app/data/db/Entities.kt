@@ -32,7 +32,15 @@ data class JobListingEntity(
     /** Comma-separated labels of AI models that really processed this job (empty = rules only). */
     val aiModelUsed: String = "",
     /** Pipe-separated Czech contribution tags, e.g. "Parsování|Shrnutí". */
-    val aiContributions: String = ""
+    val aiContributions: String = "",
+    /** Cached full readable job description fetched on demand in Detail. */
+    val fullDescription: String = "",
+    /** Timestamp of last full-description fetch (0 = never fetched). */
+    val fullDescriptionFetchedAt: Long = 0L,
+    /** Detected contract/employment type, e.g. "HPP", "IČO", "Zkrácený úvazek". */
+    val contractType: String = "",
+    /** Lightweight application status tracker: NEW, SAVED, APPLIED, INTERVIEW, REJECTED. */
+    val applicationStatus: String = "NEW"
 )
 
 data class AiProvenanceRow(

@@ -5,7 +5,7 @@
   "schemaVersion": 1,
   "packVersion": 1,
   "updatedAt": "2026-12-18",
-  "sha256": "50cdb829181f354f2e03a8cb5ff46ba3793802ceef2b3c7df0b05bbdf612dbe1",
+  "sha256": "7c8f71f59e79657537269589ebb2281ca739494e5f0cca4cef777b42882be0db",
   "portals": [
     {
       "id": "jobs_cz",
@@ -474,7 +474,7 @@
       "enabled": false,
       "requiresLogin": false,
       "searchUrls": [
-        "https://www.volnamista.cz/hledani-prace?region=jihomoravsky-kraj&q=administrativa"
+        "https://www.volnamista.cz/prace/brno?q=administrativa"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -538,7 +538,7 @@
       "enabled": false,
       "requiresLogin": false,
       "searchUrls": [
-        "https://www.pracezarohem.cz/nabidky/brno/"
+        "https://www.pracezarohem.cz/nabidky/jihomoravsky/brno-mesto"
       ],
       "selectorRules": {
         "cardSelectors": [

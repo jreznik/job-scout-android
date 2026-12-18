@@ -12,6 +12,7 @@ import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SettingsEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AppSettings
+import cz.jobscout.app.data.model.ApplicationStatus
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.ProfileState
@@ -37,10 +38,12 @@ import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetchSummary
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetcher
+import cz.jobscout.app.domain.fetcher.JobDetailFetcher
 import cz.jobscout.app.domain.fetcher.ParsedJobListing
 import cz.jobscout.app.domain.fetcher.PortalFetchSummary
 import cz.jobscout.app.domain.fetcher.PortalFetcher
 import cz.jobscout.app.domain.filter.JobFilterEngine
+import cz.jobscout.app.domain.filter.JobSearchEngine
 import cz.jobscout.app.domain.filter.RawJobCandidate
 import cz.jobscout.app.domain.health.SourceHealthManager
 import cz.jobscout.app.domain.network.AndroidNetworkStateProvider
@@ -108,6 +111,7 @@ class JobScoutRepository(context: Context) {
         .build()
 
     val cloudAiClient = CloudAiClient(sharedHttpClient)
+    private val jobDetailFetcher = JobDetailFetcher(sharedHttpClient)
     private val localGemmaEngine = LiteRtLmInferenceEngine(
         gemmaModelManager = gemmaModelManager,
         cacheDir = File(appContext.cacheDir, "litertlm-cache"),
@@ -633,6 +637,10 @@ class JobScoutRepository(context: Context) {
                 isRead = existing?.isRead ?: false,
                 userNote = existing?.userNote ?: "",
                 fetchedAt = existing?.fetchedAt ?: now,
+                fullDescription = existing?.fullDescription ?: "",
+                fullDescriptionFetchedAt = existing?.fullDescriptionFetchedAt ?: 0L,
+                contractType = existing?.contractType?.ifBlank { JobSearchEngine.detectContractType(item.title + " " + item.snippet) } ?: JobSearchEngine.detectContractType(item.title + " " + item.snippet),
+                applicationStatus = existing?.applicationStatus ?: ApplicationStatus.NEW.id,
                 publishedText = item.publishedText,
                 isDirectEmployer = (item.isDirectEmployerHint == true) || sourceId.startsWith("company:"),
                 aiModelUsed = existing?.aiModelUsed ?: "",
@@ -705,10 +713,40 @@ class JobScoutRepository(context: Context) {
     suspend fun parseNaturalLanguageProfile(prompt: String): NaturalLanguageProfilePreview =
         AiTaskExecutors.parseNaturalLanguageProfile(prompt, aiInferenceRouter)
 
+    suspend fun updateApplicationStatus(id: String, status: ApplicationStatus) {
+        val item = jobDao.getById(id)
+        if (item != null && item.dedupGroupKey.isNotBlank()) {
+            jobDao.updateApplicationStatusByGroup(item.dedupGroupKey, status.id)
+        } else {
+            jobDao.updateApplicationStatus(id, status.id)
+        }
+    }
+
+    /**
+     * Fetches and caches the full readable job description from the listing URL on demand.
+     * Returns the updated entity (or the original entity if already cached or unavailable).
+     */
+    suspend fun fetchFullJobDescription(job: JobListingEntity, forceRefresh: Boolean = false): JobListingEntity {
+        val stored = jobDao.getById(job.id) ?: job
+        val now = System.currentTimeMillis()
+        val freshEnough = stored.fullDescription.isNotBlank() && (now - stored.fullDescriptionFetchedAt) < 7L * 86_400_000L
+        if (!forceRefresh && freshEnough) return stored
+
+        val fetched = jobDetailFetcher.fetchDetail(stored.portalId, stored.url) ?: return stored
+        val effectiveContract = fetched.contractType.ifBlank { stored.contractType }
+        jobDao.updateFullDescription(stored.id, fetched.fullDescription, now, effectiveContract)
+        return stored.copy(
+            fullDescription = fetched.fullDescription,
+            fullDescriptionFetchedAt = now,
+            contractType = effectiveContract
+        )
+    }
+
     suspend fun explainJobAndHrJargon(job: JobListingEntity): HrJargonReport {
-        val report = AiTaskExecutors.explainJobAndHrJargon(job, aiInferenceRouter)
+        val latest = jobDao.getById(job.id) ?: job
+        val report = AiTaskExecutors.explainJobAndHrJargon(latest, aiInferenceRouter)
         if (report.engine.isModel) {
-            val updated = AiProvenance.record(job, report.engine, AiContribution.SUMMARY)
+            val updated = AiProvenance.record(latest, report.engine, AiContribution.SUMMARY)
             jobDao.upsertAll(listOf(updated))
         }
         return report

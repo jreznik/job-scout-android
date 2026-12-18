@@ -15,6 +15,9 @@ import cz.jobscout.app.domain.fetcher.SelectorRuleSet
 import cz.jobscout.app.domain.filter.CzechCities
 import cz.jobscout.app.domain.pipeline.LlmExtractionFallback
 import cz.jobscout.app.domain.pipeline.LlmFallbackResult
+import cz.jobscout.app.domain.security.AiPromptGuard
+import cz.jobscout.app.domain.security.SafeUrlValidator
+import cz.jobscout.app.domain.security.SecretRedactor
 import java.net.URI
 import java.security.MessageDigest
 
@@ -51,11 +54,14 @@ class RoutedLlmExtractionFallback(
 
         val systemPrompt = "Jsi extraktor pracovních nabídek z HTML kostry. Vrať POUZE platný JSON objekt ve tvaru " +
             "{\"jobs\":[{\"title\":\"\",\"company\":\"\",\"location\":\"\",\"salaryText\":\"\",\"url\":\"\",\"snippet\":\"\"}]}. " +
-            "Nevymýšlej nabídky, které v textu nejsou. Maximálně 20 položek."
-        val userPrompt = "Zdroj: " + sourceId + "\nBase URL: " + baseUrl + "\n\nHTML kostra:\n" + htmlSkeleton.take(5500)
+            "Nevymýšlej nabídky, které v textu nejsou. Maximálně 20 položek.\n" +
+            AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
+        val userPrompt = "Zdroj: " + AiPromptGuard.sanitizeAiText(sourceId, 80) +
+            "\nBase URL: " + (SafeUrlValidator.sanitizeWebUrl(baseUrl, allowHttp = true) ?: "") +
+            "\n\n" + AiPromptGuard.wrapUntrusted("html_skeleton", htmlSkeleton, 5500)
 
         return when (val res = router.complete(systemPrompt, userPrompt, maxTokens = 1024, budget = budgetProvider())) {
-            is AiCompletionResult.Failure -> LlmFallbackResult.Failed(res.reasonCz)
+            is AiCompletionResult.Failure -> LlmFallbackResult.Failed(SecretRedactor.redact(res.reasonCz))
             is AiCompletionResult.Success -> {
                 val parsed = AiJsonHelper.parseExtractedJobs(res.text, sourceId, baseUrl, res.engine)
                 if (parsed.isEmpty()) {
@@ -71,7 +77,8 @@ class RoutedLlmExtractionFallback(
 /**
  * High-level AI task executors for scoring enrichment, HR jargon & summary translation,
  * natural-language profile creation (wizard + editor), and self-healing CSS selector repair.
- * Every executor falls back gracefully to deterministic rules and NEVER fakes AI provenance.
+ * Every executor wraps untrusted external text in explicit delimiters, sanitizes outputs,
+ * falls back gracefully to deterministic rules, and NEVER fakes AI provenance.
  */
 object AiTaskExecutors {
 
@@ -92,7 +99,7 @@ object AiTaskExecutors {
     ): SemanticScoreEnrichment? {
         val systemPrompt = "Jsi kariérní analytik pro český pracovní trh. Porovnej nabídku práce s preferencemi uchazeče. " +
             "Vrať POUZE JSON objekt: {\"scoreDelta\": číslo od -15 do 15, \"reasonCz\": \"jedna věcná česká věta max 110 znaků, proč se nabídka hodí nebo na co dát pozor\"}. " +
-            "Žádný další text."
+            "Žádný další text.\n" + AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
 
         val profileSummary = buildString {
             if (config.selectedFields.isNotEmpty()) {
@@ -118,23 +125,25 @@ object AiTaskExecutors {
             }
         }.ifBlank { "Obecné hledání práce v ČR." }
 
-        val userPrompt = buildString {
-            append("Profil uchazeče: ").append(profileSummary).append("\n\n")
-            append("Nabídka:\n")
+        val bestDescription = job.fullDescription.ifBlank { job.snippet }
+        val jobBlock = buildString {
             append("Pozice: ").append(job.title).append("\n")
             append("Firma: ").append(job.company).append("\n")
             append("Lokalita: ").append(job.location).append("\n")
             if (job.salaryText.isNotBlank()) append("Mzda: ").append(job.salaryText).append("\n")
-            if (job.snippet.isNotBlank()) append("Popis: ").append(job.snippet.take(700)).append("\n")
+            if (bestDescription.isNotBlank()) append("Popis: ").append(bestDescription.take(900)).append("\n")
             append("Aktuální pravidlové skóre: ").append(job.matchScore).append("/100")
         }
+
+        val userPrompt = "Profil uchazeče: " + profileSummary + "\n\n" +
+            AiPromptGuard.wrapUntrusted("job_listing", jobBlock, 1400)
 
         val res = router.complete(systemPrompt, userPrompt, maxTokens = 200, budget = budget)
         if (res !is AiCompletionResult.Success) return null
 
         val obj = AiJsonHelper.extractJsonObject(res.text) ?: return null
         val delta = (obj.intOrNull("scoreDelta") ?: 0).coerceIn(-15, 15)
-        val reason = obj.get("reasonCz")?.asStringOrNull()?.trim()?.take(130).orEmpty()
+        val reason = AiPromptGuard.sanitizeAiText(obj.get("reasonCz")?.asStringOrNull(), 130)
         if (reason.isBlank()) return null
 
         val newScore = (job.matchScore + delta).coerceIn(0, 100)
@@ -150,6 +159,7 @@ object AiTaskExecutors {
 
     /**
      * Hook 3: HR newspeak translator & plain-Czech summary (pros, cons, red flags).
+     * Uses cached [JobListingEntity.fullDescription] when available for higher-quality analysis.
      * Falls back seamlessly to [OnDeviceJobOrchestrator.evaluateHrJargon] if AI is off or fails.
      */
     suspend fun explainJobAndHrJargon(
@@ -160,9 +170,11 @@ object AiTaskExecutors {
         val resolution = router.resolveActiveEngine()
         if (!resolution.ready) {
             return rulesFallback.copy(
-                statusNoteCz = resolution.statusNoteCz.ifBlank {
-                    "AI model není momentálně připraven — zobrazuji pravidlový přehled."
-                }
+                statusNoteCz = SecretRedactor.redact(
+                    resolution.statusNoteCz.ifBlank {
+                        "AI model není momentálně připraven — zobrazuji pravidlový přehled."
+                    }
+                )
             )
         }
 
@@ -171,36 +183,42 @@ object AiTaskExecutors {
             "\"summaryCz\":\"stručné věcné shrnutí pozice, plusů a případných rizik v češtině (2–3 věty)\"," +
             "\"translations\":[{\"phrase\":\"fráze z inzerátu\",\"meaning\":\"co to reálně znamená česky\"}]," +
             "\"unclearCriteria\":[\"co v inzerátu chybí nebo na co se zeptat na pohovoru\"]" +
-            "}. Nepiš nic mimo JSON."
+            "}. Nepiš nic mimo JSON.\n" + AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
 
-        val userPrompt = buildString {
+        val bodyText = job.fullDescription.ifBlank { job.snippet }
+        val listingPayload = buildString {
             append("Pozice: ").append(job.title).append("\n")
             append("Firma: ").append(job.company).append("\n")
             append("Lokalita: ").append(job.location).append("\n")
             append("Mzda: ").append(job.salaryText.ifBlank { "neuvedena" }).append("\n")
             append("Home office: ").append(if (job.hasHomeOffice) "ano" else "neuvedeno").append("\n")
-            append("Text inzerátu: ").append(job.snippet.take(1200))
+            if (job.contractType.isNotBlank()) append("Úvazek: ").append(job.contractType).append("\n")
+            append("Text inzerátu: ").append(bodyText.take(2200))
         }
+
+        val userPrompt = AiPromptGuard.wrapUntrusted("job_listing", listingPayload, 2600)
 
         val res = router.complete(systemPrompt, userPrompt, maxTokens = 512, budget = null)
         if (res is AiCompletionResult.Failure) {
             return rulesFallback.copy(
-                statusNoteCz = res.reasonCz.ifBlank {
-                    "AI vysvětlení se nepodařilo dokončit — zobrazuji pravidlový přehled."
-                }
+                statusNoteCz = SecretRedactor.redact(
+                    res.reasonCz.ifBlank {
+                        "AI vysvětlení se nepodařilo dokončit — zobrazuji pravidlový přehled."
+                    }
+                )
             )
         }
         val success = res as AiCompletionResult.Success
 
         val obj = AiJsonHelper.extractJsonObject(success.text)
         if (obj != null) {
-            val summary = obj.get("summaryCz")?.asStringOrNull()?.trim().orEmpty()
+            val summary = AiPromptGuard.sanitizeAiText(obj.get("summaryCz")?.asStringOrNull(), 900)
             val translations = mutableListOf<HrJargonTranslation>()
             obj.getAsJsonArray("translations")?.forEach { el ->
                 if (el.isJsonObject) {
                     val o = el.asJsonObject
-                    val phrase = o.get("phrase")?.asStringOrNull()?.trim().orEmpty()
-                    val meaning = o.get("meaning")?.asStringOrNull()?.trim().orEmpty()
+                    val phrase = AiPromptGuard.sanitizeAiText(o.get("phrase")?.asStringOrNull(), 120)
+                    val meaning = AiPromptGuard.sanitizeAiText(o.get("meaning")?.asStringOrNull(), 220)
                     if (phrase.isNotBlank() && meaning.isNotBlank()) {
                         translations += HrJargonTranslation(phrase, meaning)
                     }
@@ -208,13 +226,13 @@ object AiTaskExecutors {
             }
             val unclear = mutableListOf<String>()
             obj.getAsJsonArray("unclearCriteria")?.forEach { el ->
-                val s = el.asStringOrNull()?.trim().orEmpty()
+                val s = AiPromptGuard.sanitizeAiText(el.asStringOrNull(), 200)
                 if (s.isNotBlank()) unclear += s
             }
             if (summary.isNotBlank() || translations.isNotEmpty() || unclear.isNotEmpty()) {
                 return HrJargonReport(
-                    translations = if (translations.isNotEmpty()) translations else rulesFallback.translations,
-                    unclearCriteriaNotes = if (unclear.isNotEmpty()) unclear else rulesFallback.unclearCriteriaNotes,
+                    translations = if (translations.isNotEmpty()) translations.take(8) else rulesFallback.translations,
+                    unclearCriteriaNotes = if (unclear.isNotEmpty()) unclear.take(6) else rulesFallback.unclearCriteriaNotes,
                     engine = success.engine,
                     modelId = success.modelId,
                     summaryCz = summary,
@@ -223,9 +241,7 @@ object AiTaskExecutors {
             }
         }
 
-        // Resilient fallback: if Gemma 4 returns coherent plain Czech text (or fenced prose)
-        // instead of strict JSON, surface it as summaryCz instead of discarding it silently.
-        val plainText = AiJsonHelper.stripMarkdownFences(success.text).trim()
+        val plainText = AiPromptGuard.sanitizeAiText(AiJsonHelper.stripMarkdownFences(success.text), 1200)
         val looksLikeBrokenEmptyJson = plainText == "{}" || plainText == "[]" || plainText.length < 15
         if (!looksLikeBrokenEmptyJson) {
             return HrJargonReport(
@@ -233,7 +249,7 @@ object AiTaskExecutors {
                 unclearCriteriaNotes = rulesFallback.unclearCriteriaNotes,
                 engine = success.engine,
                 modelId = success.modelId,
-                summaryCz = plainText.take(1200),
+                summaryCz = plainText,
                 statusNoteCz = ""
             )
         }
@@ -244,9 +260,7 @@ object AiTaskExecutors {
     }
 
     /**
-     * Hook 4: Natural-language Czech prompt -> full structured [FilterConfig]
-     * (including fields, locality, radius, salary, home office, agency exclusion,
-     * and Must-Have / Nice-to-Have / Deal-Breaker rules) for both Wizard and Saved-Search Editor.
+     * Hook 4: Natural-language Czech prompt -> full structured [FilterConfig].
      */
     suspend fun parseNaturalLanguageProfile(
         prompt: String,
@@ -274,16 +288,17 @@ object AiTaskExecutors {
             "  \"niceToHave\": [\"...\"],\n" +
             "  \"dealBreakers\": [\"...\"],\n" +
             "  \"highlights\": [\"stručné shrnutí pravidla v češtině\"]\n" +
-            "}\nNevymýšlej nic, co uživatel nechtěl."
+            "}\nNevymýšlej nic, co uživatel nechtěl.\n" + AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
 
-        val res = router.complete(systemPrompt, prompt.take(1200), maxTokens = 640, budget = null)
+        val userPrompt = AiPromptGuard.wrapUntrusted("user_search_description", prompt, 1200)
+        val res = router.complete(systemPrompt, userPrompt, maxTokens = 640, budget = null)
         if (res !is AiCompletionResult.Success) return rulesFallback
 
         val obj = AiJsonHelper.extractJsonObject(res.text) ?: return rulesFallback
         val base = rulesFallback.config
 
         val aiFields = obj.stringList("fields").filter { id -> JobField.entries.any { it.id == id } }
-        val aiCities = obj.stringList("cities")
+        val aiCities = obj.stringList("cities").map { AiPromptGuard.sanitizeAiText(it, 50) }.filter { it.isNotBlank() }
         val wholeCz = obj.boolOrNull("wholeCzechia") ?: base.wholeCzechia
         val radiusKm = (obj.intOrNull("radiusKm") ?: base.radiusKm).coerceIn(5, 150)
         val minSalary = (obj.intOrNull("minSalaryCzk") ?: 0).coerceIn(0, 500_000)
@@ -295,11 +310,11 @@ object AiTaskExecutors {
         }
         val empTypes = obj.stringList("employmentTypes").filter { id -> EmploymentType.entries.any { it.id == id } }
         val excludeAgencies = obj.boolOrNull("excludeAgencies") ?: base.excludeAgencies
-        val positiveKw = obj.stringList("positiveKeywords")
-        val negativeKw = obj.stringList("negativeKeywords")
-        val mustHave = obj.stringList("mustHave")
-        val niceToHave = obj.stringList("niceToHave")
-        val dealBreakers = obj.stringList("dealBreakers")
+        val positiveKw = obj.stringList("positiveKeywords").map { AiPromptGuard.sanitizeAiText(it, 60) }.filter { it.isNotBlank() }
+        val negativeKw = obj.stringList("negativeKeywords").map { AiPromptGuard.sanitizeAiText(it, 60) }.filter { it.isNotBlank() }
+        val mustHave = obj.stringList("mustHave").map { AiPromptGuard.sanitizeAiText(it, 60) }.filter { it.isNotBlank() }
+        val niceToHave = obj.stringList("niceToHave").map { AiPromptGuard.sanitizeAiText(it, 60) }.filter { it.isNotBlank() }
+        val dealBreakers = obj.stringList("dealBreakers").map { AiPromptGuard.sanitizeAiText(it, 60) }.filter { it.isNotBlank() }
 
         val mergedCities = (if (aiCities.isNotEmpty()) aiCities else base.localityCities).distinct()
         val primaryCity = mergedCities.firstOrNull()?.let { CzechCities.findByName(it) }
@@ -329,9 +344,9 @@ object AiTaskExecutors {
             dealBreakerKeywords = (dealBreakers + base.dealBreakerKeywords).distinct().take(10)
         )
 
-        val suggestedName = obj.get("suggestedName")?.asStringOrNull()?.trim()
-            ?.takeIf { it.isNotBlank() } ?: rulesFallback.suggestedName
-        val aiHighlights = obj.stringList("highlights")
+        val suggestedName = AiPromptGuard.sanitizeAiText(obj.get("suggestedName")?.asStringOrNull(), 80)
+            .takeIf { it.isNotBlank() } ?: rulesFallback.suggestedName
+        val aiHighlights = obj.stringList("highlights").map { AiPromptGuard.sanitizeAiText(it, 120) }.filter { it.isNotBlank() }
         val highlights = (if (aiHighlights.isNotEmpty()) aiHighlights else rulesFallback.extractedHighlights).take(8)
 
         return NaturalLanguageProfilePreview(
@@ -346,6 +361,7 @@ object AiTaskExecutors {
 
     /**
      * Hook 5: AI CSS selector repair proposal for [SelfHealingCoordinator].
+     * Validates every proposed selector with Jsoup before accepting.
      */
     suspend fun suggestSelectorRules(
         htmlSkeleton: String,
@@ -358,27 +374,30 @@ object AiTaskExecutors {
         val systemPrompt = "Jsi expert na CSS selektory pro parsování českých pracovních portálů. " +
             "Z HTML kostry navrhni CSS selektory pro karty pracovních nabídek a vrať POUZE JSON objekt: " +
             "{\"cardSelector\":\"...\",\"titleSelector\":\"...\",\"companySelector\":\"...\",\"locationSelector\":\"...\",\"salarySelector\":\"...\",\"linkSelector\":\"...\"}. " +
-            "Žádný jiný text."
+            "Žádný jiný text.\n" + AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
 
-        val res = router.complete(systemPrompt, htmlSkeleton.take(5500), maxTokens = 256, budget = null)
+        val userPrompt = AiPromptGuard.wrapUntrusted("html_skeleton", htmlSkeleton, 5500)
+        val res = router.complete(systemPrompt, userPrompt, maxTokens = 256, budget = null)
         if (res !is AiCompletionResult.Success) return null
 
         val obj = AiJsonHelper.extractJsonObject(res.text) ?: return null
         val card = obj.get("cardSelector")?.asStringOrNull()?.trim().orEmpty()
         val title = obj.get("titleSelector")?.asStringOrNull()?.trim().orEmpty()
-        val link = obj.get("linkSelector")?.asStringOrNull()?.trim().orEmpty().ifBlank { "a[href]" }
-        if (card.isBlank() || title.isBlank()) return null
+        val rawLink = obj.get("linkSelector")?.asStringOrNull()?.trim().orEmpty().ifBlank { "a[href]" }
+        if (!AiPromptGuard.isValidCssSelector(card) || !AiPromptGuard.isValidCssSelector(title)) return null
+        val link = if (AiPromptGuard.isValidCssSelector(rawLink)) rawLink else "a[href]"
+
+        val companySel = obj.get("companySelector")?.asStringOrNull()?.trim()?.takeIf { AiPromptGuard.isValidCssSelector(it) }
+        val locSel = obj.get("locationSelector")?.asStringOrNull()?.trim()?.takeIf { AiPromptGuard.isValidCssSelector(it) }
+        val salSel = obj.get("salarySelector")?.asStringOrNull()?.trim()?.takeIf { AiPromptGuard.isValidCssSelector(it) }
 
         val rules = SelectorRuleSet(
             parserVersion = currentVersion + 1,
             cardSelectors = listOf(card),
             titleSelectors = listOf(title),
-            companySelectors = listOfNotNull(obj.get("companySelector")?.asStringOrNull()?.trim()?.takeIf { it.isNotBlank() })
-                .ifEmpty { listOf("[class*='company']", "span") },
-            locationSelectors = listOfNotNull(obj.get("locationSelector")?.asStringOrNull()?.trim()?.takeIf { it.isNotBlank() })
-                .ifEmpty { listOf("[class*='location']", "[class*='locality']") },
-            salarySelectors = listOfNotNull(obj.get("salarySelector")?.asStringOrNull()?.trim()?.takeIf { it.isNotBlank() })
-                .ifEmpty { listOf("[class*='salary']") },
+            companySelectors = listOfNotNull(companySel).ifEmpty { listOf("[class*='company']", "span") },
+            locationSelectors = listOfNotNull(locSel).ifEmpty { listOf("[class*='location']", "[class*='locality']") },
+            salarySelectors = listOfNotNull(salSel).ifEmpty { listOf("[class*='salary']") },
             linkSelectors = listOf(link)
         )
         return rules to res.engine
@@ -411,23 +430,25 @@ internal object AiJsonHelper {
         for (el in arr) {
             if (!el.isJsonObject) continue
             val o = el.asJsonObject
-            val title = o.get("title")?.asStringOrNull()?.trim().orEmpty()
+            val title = AiPromptGuard.sanitizeAiText(o.get("title")?.asStringOrNull(), 180)
             if (title.length < 3) continue
-            val company = o.get("company")?.asStringOrNull()?.trim().orEmpty().ifBlank { "Neuvedeno" }
-            val location = o.get("location")?.asStringOrNull()?.trim().orEmpty()
-            val salaryText = o.get("salaryText")?.asStringOrNull()?.trim().orEmpty()
+            val company = AiPromptGuard.sanitizeAiText(o.get("company")?.asStringOrNull(), 120).ifBlank { "Neuvedeno" }
+            val location = AiPromptGuard.sanitizeAiText(o.get("location")?.asStringOrNull(), 120)
+            val salaryText = AiPromptGuard.sanitizeAiText(o.get("salaryText")?.asStringOrNull(), 80)
             val rawUrl = o.get("url")?.asStringOrNull()?.trim().orEmpty()
-            val url = resolveUrl(baseUrl, rawUrl)
-            val snippet = o.get("snippet")?.asStringOrNull()?.trim().orEmpty()
-            val id = stableId(sourceId, url.ifBlank { title + "|" + company })
+            val resolved = resolveUrl(baseUrl, rawUrl)
+            val safeUrl = SafeUrlValidator.sanitizeWebUrl(resolved, allowHttp = true)
+                ?: SafeUrlValidator.sanitizeWebUrl(baseUrl, allowHttp = true)
+                ?: continue
+            val snippet = AiPromptGuard.sanitizeAiText(o.get("snippet")?.asStringOrNull(), 360)
             out += ParsedJobListing(
-                id = id,
+                id = stableId(sourceId, safeUrl.ifBlank { "$title|$company" }),
                 portalId = portal,
                 title = title,
                 company = company,
                 location = location,
                 salaryText = salaryText,
-                url = url.ifBlank { baseUrl },
+                url = safeUrl,
                 snippet = snippet,
                 publishedText = "",
                 sourceId = sourceId,

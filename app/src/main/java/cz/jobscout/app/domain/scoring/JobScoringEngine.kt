@@ -7,6 +7,7 @@ import cz.jobscout.app.data.model.TextNorm
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.filter.CzechCities
 import cz.jobscout.app.domain.filter.JobFilterEngine
+import cz.jobscout.app.domain.filter.SalaryParser
 import kotlin.math.roundToInt
 
 data class JobScoreResult(
@@ -195,7 +196,7 @@ object JobScoringEngine {
                     .thenByDescending { it.matchScore }
             )
             JobSortOption.SALARY_DESC -> jobs.sortedWith(
-                compareByDescending<JobListingEntity> { it.salaryMax ?: it.salaryMin ?: -1 }
+                compareByDescending<JobListingEntity> { SalaryParser.sortableMonthlyValue(it.salaryMin, it.salaryMax, it.salaryText) }
                     .thenByDescending { it.matchScore }
                     .thenByDescending { it.fetchedAt }
             )

@@ -4,6 +4,8 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import cz.jobscout.app.domain.network.tagDataUsageSource
+import cz.jobscout.app.domain.security.SecretRedactor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,9 +18,9 @@ import java.net.URLEncoder
 import java.net.UnknownHostException
 
 /**
- * Lightweight, zero-SDK BYOK client for Claude (Anthropic), Gemini (Google), and ChatGPT (OpenAI).
+ * Lightweight, zero-SDK BYOK client for Claude (Anthropic), Gemini (Google), ChatGPT (OpenAI), and Grok (xAI).
  * Reuses the app's shared OkHttpClient and tags every request for transparent DataUsage telemetry.
- * API keys are never logged or included in error messages.
+ * API keys are always passed via HTTP headers (never query params) and never logged or leaked into error messages.
  */
 class CloudAiClient(
     private val httpClient: OkHttpClient,
@@ -30,6 +32,7 @@ class CloudAiClient(
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
         private const val ANTHROPIC_VERSION = "2023-06-01"
+        private const val MAX_RESPONSE_BYTES = 512 * 1024L
     }
 
     suspend fun complete(
@@ -49,6 +52,8 @@ class CloudAiClient(
         val start = System.currentTimeMillis()
         val request = try {
             buildRequest(provider, cleanKey, cleanModel, systemPrompt, userPrompt, maxTokens.coerceIn(16, 4096))
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             return@withContext AiCompletionResult.Failure("Nepodařilo se sestavit požadavek pro " + provider.displayName + ".")
         }
@@ -56,10 +61,10 @@ class CloudAiClient(
         try {
             httpClient.newCall(request).execute().use { resp ->
                 val latencyMs = (System.currentTimeMillis() - start).coerceAtLeast(1L)
-                val bodyStr = resp.body?.string().orEmpty()
+                val bodyStr = resp.peekBody(MAX_RESPONSE_BYTES).string()
                 if (!resp.isSuccessful) {
                     return@withContext AiCompletionResult.Failure(
-                        reasonCz = mapHttpError(provider, cleanModel, resp.code),
+                        reasonCz = SecretRedactor.redact(mapHttpError(provider, cleanModel, resp.code)),
                         httpCode = resp.code
                     )
                 }
@@ -75,6 +80,8 @@ class CloudAiClient(
                     )
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: SocketTimeoutException) {
             AiCompletionResult.Failure("Vypršel časový limit připojení k " + provider.displayName + ".")
         } catch (_: UnknownHostException) {
@@ -108,7 +115,7 @@ class CloudAiClient(
                 messageCz = "Připojeno (" + res.latencyMs + " ms) · " + res.modelId
             )
             is AiCompletionResult.Failure -> ConnectionTestResult.Failed(
-                messageCz = res.reasonCz,
+                messageCz = SecretRedactor.redact(res.reasonCz),
                 httpCode = res.httpCode
             )
         }

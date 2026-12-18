@@ -9,6 +9,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cz.jobscout.app.JobScoutApp
 import cz.jobscout.app.domain.antiblock.AntiBlockPolicy
+import cz.jobscout.app.domain.security.SafeUrlValidator
 import cz.jobscout.app.ui.theme.JobScoutTheme
 import cz.jobscout.app.ui.theme.ScoutColors
 import kotlinx.coroutines.launch
@@ -52,7 +56,13 @@ class PortalWebViewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val url = intent.getStringExtra(EXTRA_URL) ?: "https://www.jobs.cz/"
+        val rawUrl = intent.getStringExtra(EXTRA_URL) ?: "https://www.jobs.cz/"
+        val safeInitialUrl = SafeUrlValidator.sanitizeWebUrl(rawUrl, allowHttp = true)
+        if (safeInitialUrl == null) {
+            Toast.makeText(this, "Neplatný nebo nebezpečný odkaz.", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "Portál"
         portalIdExtra = intent.getStringExtra(EXTRA_PORTAL_ID)
 
@@ -62,6 +72,7 @@ class PortalWebViewActivity : ComponentActivity() {
         setContent {
             JobScoutTheme {
                 var progress by remember { mutableIntStateOf(0) }
+                var currentUrl by remember { mutableStateOf(safeInitialUrl) }
 
                 Column(
                     modifier = Modifier
@@ -90,6 +101,19 @@ class PortalWebViewActivity : ComponentActivity() {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        IconButton(
+                            onClick = {
+                                val target = webViewRef?.url?.takeIf { SafeUrlValidator.isSafeWebUrl(it, allowHttp = true) }
+                                    ?: currentUrl
+                                ExternalBrowserHelper.openInChrome(this@PortalWebViewActivity, target)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = "Otevřít v Chrome",
+                                tint = ScoutColors.ForestPrimary
+                            )
+                        }
                         TextButton(onClick = { finishAndSaveCookies() }) {
                             Text("Hotovo", color = ScoutColors.ForestPrimary)
                         }
@@ -113,15 +137,30 @@ class PortalWebViewActivity : ComponentActivity() {
                                 cookieManager.setAcceptThirdPartyCookies(this, true)
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                settings.setSupportMultipleWindows(false)
                                 settings.userAgentString = AntiBlockPolicy.CONSISTENT_ANDROID_CHROME_UA
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
                                         view: WebView?,
                                         request: WebResourceRequest?
-                                    ): Boolean = false
+                                    ): Boolean {
+                                        val reqUrl = request?.url?.toString()
+                                        // Block any non-http(s) scheme (javascript:, file:, content:, data:, intent:)
+                                        if (!SafeUrlValidator.isSafeWebUrl(reqUrl, allowHttp = true)) {
+                                            return true
+                                        }
+                                        if (reqUrl != null) currentUrl = reqUrl
+                                        return false
+                                    }
 
                                     override fun onPageFinished(view: WebView?, pageUrl: String?) {
                                         super.onPageFinished(view, pageUrl)
+                                        if (SafeUrlValidator.isSafeWebUrl(pageUrl, allowHttp = true) && pageUrl != null) {
+                                            currentUrl = pageUrl
+                                        }
                                         cookieManager.flush()
                                     }
                                 }
@@ -130,7 +169,7 @@ class PortalWebViewActivity : ComponentActivity() {
                                         progress = newProgress
                                     }
                                 }
-                                loadUrl(url)
+                                loadUrl(safeInitialUrl)
                             }
                         }
                     )

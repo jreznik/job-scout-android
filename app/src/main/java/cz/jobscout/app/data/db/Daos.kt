@@ -73,6 +73,15 @@ interface JobListingDao {
 
     @Query("UPDATE job_listings SET isRead = 1 WHERE matchesFilters = 1 AND isHidden = 0")
     suspend fun markAllMatchingRead()
+
+    @Query("UPDATE job_listings SET fullDescription = :fullDescription, fullDescriptionFetchedAt = :fetchedAt, contractType = CASE WHEN :contractType != '' THEN :contractType ELSE contractType END WHERE id = :id")
+    suspend fun updateFullDescription(id: String, fullDescription: String, fetchedAt: Long, contractType: String)
+
+    @Query("UPDATE job_listings SET applicationStatus = :status WHERE id = :id")
+    suspend fun updateApplicationStatus(id: String, status: String)
+
+    @Query("UPDATE job_listings SET applicationStatus = :status WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
+    suspend fun updateApplicationStatusByGroup(groupKey: String, status: String)
 }
 
 @Dao

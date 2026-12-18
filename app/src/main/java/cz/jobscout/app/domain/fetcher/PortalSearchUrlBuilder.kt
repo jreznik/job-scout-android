@@ -117,6 +117,21 @@ object PortalSearchUrlBuilder {
         return "Czechia"
     }
 
+    private fun praceZaRohemLocationPath(locationSlug: String?): String = when (locationSlug) {
+        "brno", "brno-mesto", "jihomoravsky-kraj" -> "/jihomoravsky/brno-mesto"
+        "praha" -> "/hlavni-mesto-praha/praha"
+        "ostrava", "ostrava-mesto", "moravskoslezsky-kraj" -> "/moravskoslezsky/ostrava-mesto"
+        "plzen", "plzen-mesto", "plzensky-kraj" -> "/plzensky/plzen-mesto"
+        "olomouc", "olomoucky-kraj" -> "/olomoucky/olomouc"
+        "liberec", "liberecky-kraj" -> "/liberecky/liberec"
+        "ceske-budejovice", "jihocesky-kraj" -> "/jihocesky/ceske-budejovice"
+        "hradec-kralove", "kralovehradecky-kraj" -> "/kralovehradecky/hradec-kralove"
+        "pardubice", "pardubicky-kraj" -> "/pardubicky/pardubice"
+        "zlin", "zlinsky-kraj" -> "/zlinsky/zlin"
+        "usti-nad-labem", "ustecky-kraj" -> "/ustecky/usti-nad-labem"
+        else -> ""
+    }
+
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private fun buildPortalUrl(
@@ -156,13 +171,16 @@ object PortalSearchUrlBuilder {
                 else "https://www.profesia.cz/prace/$pathLoc"
 
             PortalId.VOLNAMISTA_CZ -> {
-                val regionParam = if (!locationSlug.isNullOrBlank()) "region=$locationSlug&" else ""
-                "https://www.volnamista.cz/hledani-prace?${regionParam}q=$qEnc"
+                val locSegment = if (!locationSlug.isNullOrBlank()) "/$locationSlug" else ""
+                if (query.isNotBlank()) "https://www.volnamista.cz/prace$locSegment?q=$qEnc"
+                else "https://www.volnamista.cz/prace$locSegment"
             }
 
-            PortalId.PRACE_ZA_ROHEM ->
-                if (query.isNotBlank()) "https://www.pracezarohem.cz/nabidky/$pathLoc?q=$qEnc"
-                else "https://www.pracezarohem.cz/nabidky/$pathLoc"
+            PortalId.PRACE_ZA_ROHEM -> {
+                val pzrPath = praceZaRohemLocationPath(locationSlug)
+                if (query.isNotBlank()) "https://www.pracezarohem.cz/nabidky$pzrPath?q=$qEnc"
+                else "https://www.pracezarohem.cz/nabidky$pzrPath"
+            }
         }
     }
 }

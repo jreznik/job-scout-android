@@ -296,6 +296,14 @@ object JobDeduplicator {
             .distinct()
             .joinToString(" | ")
         val groupKey = computeGroupKey(primary)
+        val bestFullDescItem = groupItems.maxByOrNull { it.fullDescription.length }
+        val inheritedFullDesc = bestFullDescItem?.fullDescription.orEmpty()
+        val inheritedFullDescAt = bestFullDescItem?.fullDescriptionFetchedAt ?: 0L
+        val inheritedContractType = primary.contractType.ifBlank {
+            groupItems.firstOrNull { it.contractType.isNotBlank() }?.contractType.orEmpty()
+        }
+        val statusPriority = mapOf("INTERVIEW" to 4, "APPLIED" to 3, "SAVED" to 2, "REJECTED" to 1, "NEW" to 0)
+        val inheritedAppStatus = groupItems.maxByOrNull { statusPriority[it.applicationStatus] ?: 0 }?.applicationStatus ?: "NEW"
 
         return primary.copy(
             salaryText = inheritedSalaryText,
@@ -310,7 +318,11 @@ object JobDeduplicator {
             userNote = mergedNote,
             isDirectEmployer = sortedSources.any { it.directEmployer },
             dedupGroupKey = groupKey,
-            mergedSourcesJson = serializeMergedSources(sortedSources)
+            mergedSourcesJson = serializeMergedSources(sortedSources),
+            fullDescription = inheritedFullDesc,
+            fullDescriptionFetchedAt = inheritedFullDescAt,
+            contractType = inheritedContractType,
+            applicationStatus = inheritedAppStatus
         )
     }
 

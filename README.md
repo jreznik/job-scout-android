@@ -163,3 +163,10 @@ Při práci s portály dodržujte šetrné stahování popsané výše a podmín
 Projekt je šířen pod licencí **GNU General Public License v3.0 nebo novější** (`GPL-3.0-or-later`). Úplné znění je v souboru [LICENSE](LICENSE).
 
 GPLv3 byla zvolena proto, aby aplikace i její odvozené verze zůstaly otevřené. Závislosti projektu jsou s ní kompatibilní: Apache-2.0 (AndroidX, Compose, Room, WorkManager, OkHttp, Kotlin), MIT (Jsoup), BSD-3-Clause (NanoHTTPD) a BSD-2-Clause (Leaflet). Pro plánovaný runtime LiteRT-LM platí Apache-2.0; váhy modelu Gemma 4 se do aplikace nepřibalují, uživatel si je stáhne sám.
+
+## Co je nového ve verzi 0.5
+- **Fulltextové hledání v inzerátech**: okamžité vyhledávání bez ohledu na českou diakritiku (víceslovné AND hledání přes název, firmu, lokalitu, popis, mzdu, důvody shody i zdroje) na obrazovkách Nabídky i Oblíbené.
+- **Bohatší detail inzerátu (ModalBottomSheet)**: načtení a kešování plného textu inzerátu na vyžádání, rozpad hodnocení shody, typ úvazku (HPP / IČO / zkrácený úvazek / DPP), sledování stavu přihlášky (*Nová → Uloženo → Posláno CV → Pohovor → Zamítnuto*) a sdílení přes Android Share Sheet.
+- **Otevřít v Chrome i v aplikaci**: každá nabídka i jednotlivé zdroje lze otevřít buď ve vestavěném prohlížeči, nebo jedním klepnutím přímo v Google Chrome (včetně tlačítka v horní liště vestavěného WebView).
+- **Nové dnes & normalizace mezd**: rychlý filtr „Nové dnes“ a chytré řazení podle mzdy včetně přepočtu hodinových a MD sazeb na srovnatelnou měsíční mzdu.
+- **Bezpečnostní audit a opravy portálů**: ochrana všech 5 AI funkcí proti prompt injection, validace externích URL (SafeUrlValidator) proti javascript:/file:/intent: a SSRF, redakce API klíčů v chybách, vypnuté zálohování a cleartext provoz v AndroidManifest.xml, oprava XSS v lokálním Wi-Fi serveru a oprava 404 vyhledávacích URL u portálů Volnámísta.cz a Práce za rohem.

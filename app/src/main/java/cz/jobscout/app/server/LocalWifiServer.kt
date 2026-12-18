@@ -1,8 +1,11 @@
 package cz.jobscout.app.server
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import cz.jobscout.app.data.JobScoutRepository
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.domain.security.SafeUrlValidator
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.runBlocking
 import java.net.Inet4Address
@@ -37,7 +40,7 @@ class LocalWifiServer(
                 uri == "/api/note" && method == Method.POST -> {
                     val body = parseBodyParams(session)
                     val id = body["id"].orEmpty()
-                    val note = body["note"].orEmpty()
+                    val note = body["note"].orEmpty().take(2000)
                     if (id.isNotBlank()) runBlocking { repository.updateNote(id, note) }
                     newFixedLengthResponse(Response.Status.OK, "application/json", "{\"ok\":true}")
                 }
@@ -47,14 +50,14 @@ class LocalWifiServer(
                     newFixedLengthResponse(Response.Status.OK, "application/json", "{\"ok\":true}")
                 }
                 uri == "/api/blacklist" && method == Method.POST -> {
-                    val company = readParam(session, "company")
+                    val company = readParam(session, "company").take(160)
                     if (company.isNotBlank()) runBlocking { repository.blacklistCompany(company) }
                     newFixedLengthResponse(Response.Status.OK, "application/json", "{\"ok\":true}")
                 }
                 else -> newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Nenalezeno")
             }
-        } catch (e: Exception) {
-            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "Chyba: ${e.message}")
+        } catch (_: Exception) {
+            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain; charset=utf-8", "Interní chyba serveru.")
         }
     }
 
@@ -72,18 +75,25 @@ class LocalWifiServer(
     }
 
     private fun jobsToJson(jobs: List<JobListingEntity>): String {
-        val items = jobs.joinToString(",") { j ->
+        val arr = JsonArray()
+        for (j in jobs) {
             val portalName = PortalId.fromId(j.portalId)?.displayName ?: j.portalId
-            """{"id":"${esc(j.id)}","portal":"${esc(portalName)}","title":"${esc(j.title)}","company":"${esc(j.company)}","location":"${esc(j.location)}","salary":"${esc(j.salaryText)}","url":"${esc(j.url)}","homeOffice":${j.hasHomeOffice},"favorite":${j.isFavorite},"note":"${esc(j.userNote)}"}"""
+            val safeUrl = SafeUrlValidator.sanitizeWebUrl(j.url, allowHttp = true) ?: ""
+            arr.add(JsonObject().apply {
+                addProperty("id", j.id)
+                addProperty("portal", portalName)
+                addProperty("title", j.title)
+                addProperty("company", j.company)
+                addProperty("location", j.location)
+                addProperty("salary", j.salaryText)
+                addProperty("url", safeUrl)
+                addProperty("homeOffice", j.hasHomeOffice)
+                addProperty("favorite", j.isFavorite)
+                addProperty("note", j.userNote)
+            })
         }
-        return "[$items]"
+        return arr.toString()
     }
-
-    private fun esc(s: String): String = s
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        .replace("\n", "\\n")
-        .replace("\r", "")
 
     private fun renderHtml(): String = """<!doctype html>
 <html lang="cs">
@@ -158,84 +168,138 @@ class LocalWifiServer(
 <header>
   <div class="wrap">
     <h1>Hledač práce</h1>
-    <p class="sub">Lokální zobrazení přes domácí Wi-Fi — data zůstávají jen ve vašem telefonu.</p>
+    <p class="sub">Přehled nabídek z telefonu po domácí Wi-Fi</p>
     <div class="tabs">
-      <button id="t-all" class="tab active" onclick="setTab('all')">Nabídky</button>
-      <button id="t-fav" class="tab" onclick="setTab('favorites')">Oblíbené</button>
-      <button id="t-ho" class="tab" onclick="toggleHo()">Jen Home office</button>
-      <input id="q" class="search" placeholder="Hledat pozici, firmu, město..." oninput="render()" />
+      <button class="tab active" id="tab-all" type="button">Nabídky</button>
+      <button class="tab" id="tab-fav" type="button">Oblíbené</button>
+      <input class="search" id="search" type="search" placeholder="Hledat v nabídkách..." />
     </div>
   </div>
 </header>
-<main class="wrap">
-  <div id="list"></div>
-</main>
+<main class="wrap" id="list"></main>
 <script>
-let tab = 'all', onlyHo = false, jobs = [];
+let currentTab = 'all';
+let jobs = [];
+
+document.getElementById('tab-all').addEventListener('click', () => setTab('all'));
+document.getElementById('tab-fav').addEventListener('click', () => setTab('favorites'));
+document.getElementById('search').addEventListener('input', () => render());
+
+function setTab(t) {
+  currentTab = t;
+  document.getElementById('tab-all').classList.toggle('active', t === 'all');
+  document.getElementById('tab-fav').classList.toggle('active', t === 'favorites');
+  load();
+}
+
 async function load() {
-  const res = await fetch('/api/jobs?tab=' + tab);
+  const res = await fetch('/api/jobs?tab=' + encodeURIComponent(currentTab));
   jobs = await res.json();
   render();
 }
-function setTab(t) {
-  tab = t;
-  document.getElementById('t-all').classList.toggle('active', t === 'all');
-  document.getElementById('t-fav').classList.toggle('active', t === 'favorites');
-  load();
+
+async function postForm(url, data) {
+  const body = new URLSearchParams(data);
+  await fetch(url, { method: 'POST', body });
+  await load();
 }
-function toggleHo() {
-  onlyHo = !onlyHo;
-  document.getElementById('t-ho').classList.toggle('active', onlyHo);
-  render();
+
+function safeHref(u) {
+  if (typeof u !== 'string') return '#';
+  const trimmed = u.trim();
+  return (trimmed.startsWith('https://') || trimmed.startsWith('http://')) ? trimmed : '#';
 }
-async function toggleFav(id) {
-  await fetch('/api/favorite?id=' + encodeURIComponent(id), { method: 'POST' });
-  load();
-}
-async function hideJob(id) {
-  await fetch('/api/hide?id=' + encodeURIComponent(id), { method: 'POST' });
-  load();
-}
-async function blacklist(company) {
-  if (!company) return;
-  if (!confirm('Skrýt všechny nabídky firmy "' + company + '" a přidat ji na blacklist?')) return;
-  await fetch('/api/blacklist?company=' + encodeURIComponent(company), { method: 'POST' });
-  load();
-}
-async function saveNote(id, val) {
-  await fetch('/api/note?id=' + encodeURIComponent(id) + '&note=' + encodeURIComponent(val), { method: 'POST' });
-}
-function escHtml(s) {
-  return (s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
+
 function render() {
-  const q = (document.getElementById('q').value || '').toLowerCase();
+  const q = (document.getElementById('search').value || '').toLowerCase().trim();
   const filtered = jobs.filter(j => {
-    if (onlyHo && !j.homeOffice) return false;
     if (!q) return true;
     return (j.title + ' ' + j.company + ' ' + j.location + ' ' + j.salary).toLowerCase().includes(q);
   });
   const el = document.getElementById('list');
+  el.textContent = '';
   if (!filtered.length) {
-    el.innerHTML = '<div class="empty">Zatím tu nejsou žádné odpovídající nabídky.</div>';
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'Zatím tu nejsou žádné odpovídající nabídky.';
+    el.appendChild(empty);
     return;
   }
-  el.innerHTML = filtered.map(j => '<div class="card">' +
-    '<div class="row"><div>' +
-      '<a class="title" href="' + escHtml(j.url) + '" target="_blank" rel="noopener">' + escHtml(j.title) + '</a>' +
-      '<div class="meta">' + escHtml(j.company || 'Zaměstnavatel neuveden') + (j.location ? ' · ' + escHtml(j.location) : '') + ' · ' + escHtml(j.portal) + '</div>' +
-    '</div></div>' +
-    '<div class="badges">' +
-      (j.homeOffice ? '<span class="badge ho">Home office</span>' : '') +
-      (j.salary ? '<span class="badge salary">' + escHtml(j.salary) + '</span>' : '') +
-    '</div>' +
-    '<div class="actions">' +
-      '<button class="btn ' + (j.favorite ? 'fav' : '') + '" onclick="toggleFav(\'' + j.id + '\')">' + (j.favorite ? '★ V oblíbených' : '☆ Uložit do oblíbených') + '</button>' +
-      '<button class="btn" onclick="hideJob(\'' + j.id + '\')">Skrýt</button>' +
-      (j.company ? '<button class="btn" onclick="blacklist(\'' + escHtml(j.company).replace(/'/g, '') + '\')">Blokovat firmu</button>' : '') +
-    '</div>' +
-    (j.favorite ? '<textarea class="note" rows="2" placeholder="Vlastní poznámka..." onblur="saveNote(\'' + j.id + '\', this.value)">' + escHtml(j.note) + '</textarea>' : '') +
-  '</div>').join('');
+  for (const j of filtered) {
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    const row = document.createElement('div');
+    row.className = 'row';
+    const headerWrap = document.createElement('div');
+    const a = document.createElement('a');
+    a.className = 'title';
+    a.href = safeHref(j.url);
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = j.title || '';
+    headerWrap.appendChild(a);
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = (j.company || 'Zaměstnavatel neuveden') + (j.location ? ' · ' + j.location : '') + ' · ' + (j.portal || '');
+    headerWrap.appendChild(meta);
+    row.appendChild(headerWrap);
+    card.appendChild(row);
+
+    const badges = document.createElement('div');
+    badges.className = 'badges';
+    if (j.homeOffice) {
+      const b = document.createElement('span');
+      b.className = 'badge ho';
+      b.textContent = 'Home office';
+      badges.appendChild(b);
+    }
+    if (j.salary) {
+      const b = document.createElement('span');
+      b.className = 'badge salary';
+      b.textContent = j.salary;
+      badges.appendChild(b);
+    }
+    card.appendChild(badges);
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const favBtn = document.createElement('button');
+    favBtn.type = 'button';
+    favBtn.className = 'btn' + (j.favorite ? ' fav' : '');
+    favBtn.textContent = j.favorite ? '★ V oblíbených' : '☆ Uložit do oblíbených';
+    favBtn.addEventListener('click', () => postForm('/api/favorite', { id: j.id }));
+    actions.appendChild(favBtn);
+
+    const hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.className = 'btn';
+    hideBtn.textContent = 'Skrýt';
+    hideBtn.addEventListener('click', () => postForm('/api/hide', { id: j.id }));
+    actions.appendChild(hideBtn);
+
+    if (j.company) {
+      const blBtn = document.createElement('button');
+      blBtn.type = 'button';
+      blBtn.className = 'btn';
+      blBtn.textContent = 'Blokovat firmu';
+      blBtn.addEventListener('click', () => postForm('/api/blacklist', { company: j.company }));
+      actions.appendChild(blBtn);
+    }
+    card.appendChild(actions);
+
+    if (j.favorite) {
+      const ta = document.createElement('textarea');
+      ta.className = 'note';
+      ta.rows = 2;
+      ta.placeholder = 'Vlastní poznámka...';
+      ta.value = j.note || '';
+      ta.addEventListener('blur', () => postForm('/api/note', { id: j.id, note: ta.value }));
+      card.appendChild(ta);
+    }
+    el.appendChild(card);
+  }
 }
 load();
 </script>

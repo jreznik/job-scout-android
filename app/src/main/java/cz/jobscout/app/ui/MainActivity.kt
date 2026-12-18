@@ -24,6 +24,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cz.jobscout.app.data.model.ProfileState
@@ -96,6 +100,17 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshActiveAiEngine()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { }
@@ -137,7 +152,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val showAbout = manualAboutOpen || (!appSettings.hasShownAboutOnFirstLaunch && !firstLaunchAboutDismissed)
     if (showAbout) {
         AboutDialog(
-            versionName = "0.4",
+            versionName = "0.5",
             onDismiss = {
                 manualAboutOpen = false
                 firstLaunchAboutDismissed = true
@@ -205,12 +220,20 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onSelectSort = vm::setSortOption,
                     activeAiResolution = activeAiResolution,
                     onParseNaturalLanguageProfile = vm::parseNaturalLanguageProfile,
-                    onExplainJobWithAi = vm::explainJobAndHrJargon
+                    onExplainJobWithAi = vm::explainJobAndHrJargon,
+                    onUpdateApplicationStatus = vm::updateApplicationStatus,
+                    onFetchFullDescription = vm::fetchFullJobDescription
                 )
                 1 -> FavoritesScreen(
                     favorites = favorites,
                     onToggleFavorite = vm::toggleFavorite,
-                    onUpdateNote = vm::updateNote
+                    onUpdateNote = vm::updateNote,
+                    onHideJob = vm::hideJob,
+                    onBlacklistCompany = vm::blacklistCompany,
+                    onUpdateApplicationStatus = vm::updateApplicationStatus,
+                    onFetchFullDescription = vm::fetchFullJobDescription,
+                    activeAiResolution = activeAiResolution,
+                    onExplainJobWithAi = vm::explainJobAndHrJargon
                 )
                 2 -> PortalsScreen(
                     portalStates = portals,
