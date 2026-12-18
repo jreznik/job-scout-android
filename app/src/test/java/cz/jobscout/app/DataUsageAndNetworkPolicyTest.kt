@@ -4,6 +4,7 @@ import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.NetworkDataMode
 import cz.jobscout.app.domain.network.DataUsageInterceptor
+import cz.jobscout.app.domain.network.tagDataUsageSource
 import cz.jobscout.app.domain.network.DataUsageRecorder
 import cz.jobscout.app.domain.network.FetchSourceKind
 import cz.jobscout.app.domain.network.NetworkFetchDecision
@@ -88,34 +89,41 @@ class DataUsageAndNetworkPolicyTest {
             }
             .build()
 
-        // 1st request: HTTP 200 on Wi-Fi
+        // 1st request: HTTP 200 on Wi-Fi with Czech diacritics in display name
         client.newCall(
             Request.Builder()
-                .url("https://www.jobs.cz/test")
-                .header(DataUsageInterceptor.HEADER_SOURCE_ID, "jobs_cz")
-                .header(DataUsageInterceptor.HEADER_SOURCE_NAME, "Jobs.cz")
+                .url("https://www.jenprace.cz/test")
+                .tagDataUsageSource("jenprace_cz", "JenPráce.cz")
                 .build()
         ).execute().close()
-        assertNull("Internal source header must be stripped", forwardedHeader)
+        assertNull("Internal source header must never be sent over HTTP", forwardedHeader)
 
-        // 2nd request: HTTP 304 on Mobile
+        // 2nd request: HTTP 304 on Mobile with Czech diacritics
         onWifi = false
         responseCode = 304
         responsePayload = ""
         client.newCall(
             Request.Builder()
-                .url("https://www.jobs.cz/test")
-                .header(DataUsageInterceptor.HEADER_SOURCE_ID, "jobs_cz")
-                .header(DataUsageInterceptor.HEADER_SOURCE_NAME, "Jobs.cz")
+                .url("https://www.jenprace.cz/test")
+                .tagDataUsageSource("jenprace_cz", "JenPráce.cz")
+                .build()
+        ).execute().close()
+
+        // 3rd request: direct employer with Czech diacritics
+        client.newCall(
+            Request.Builder()
+                .url("https://www.csas.cz/kariera")
+                .tagDataUsageSource("ceska_sporitelna", "Česká spořitelna")
                 .build()
         ).execute().close()
 
         val summary = DataUsageInterceptor.summarize(recorded, sinceDayEpoch = 90L)
-        assertEquals(2, summary.totalRequests)
-        assertEquals(1, summary.total304Saved)
+        assertEquals(3, summary.totalRequests)
+        assertEquals(2, summary.total304Saved)
         assertTrue(summary.wifiBytes > 0L)
         assertTrue(summary.mobileBytes > 0L)
-        assertEquals(1, summary.bySource.size)
-        assertEquals("Jobs.cz", summary.bySource.first().sourceName)
+        assertEquals(2, summary.bySource.size)
+        assertTrue(summary.bySource.any { it.sourceName == "JenPráce.cz" })
+        assertTrue(summary.bySource.any { it.sourceName == "Česká spořitelna" })
     }
 }

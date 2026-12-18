@@ -6,7 +6,7 @@ import cz.jobscout.app.data.model.SourceCooldownOption
 import cz.jobscout.app.domain.antiblock.AntiBlockPolicy
 import cz.jobscout.app.domain.health.SourceHealthManager
 import cz.jobscout.app.domain.health.SourceSkipDecision
-import cz.jobscout.app.domain.network.DataUsageInterceptor
+import cz.jobscout.app.domain.network.tagDataUsageSource
 import cz.jobscout.app.domain.packs.DirectCompanySource
 import cz.jobscout.app.domain.pipeline.PipelineRequest
 import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
@@ -323,8 +323,7 @@ class DirectCompanyFetcher(
     ): HttpGetResult {
         val builder = Request.Builder()
             .url(url)
-            .header(DataUsageInterceptor.HEADER_SOURCE_ID, sourceId)
-            .header(DataUsageInterceptor.HEADER_SOURCE_NAME, sourceName)
+            .tagDataUsageSource(sourceId, sourceName)
             .header("User-Agent", AntiBlockPolicy.CONSISTENT_ANDROID_CHROME_UA)
             .header(
                 "Accept",

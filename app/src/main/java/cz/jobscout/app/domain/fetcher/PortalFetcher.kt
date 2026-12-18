@@ -11,7 +11,7 @@ import cz.jobscout.app.domain.antiblock.AntiBlockPolicy
 import cz.jobscout.app.domain.antiblock.FetchDecision
 import cz.jobscout.app.domain.health.SourceHealthManager
 import cz.jobscout.app.domain.health.SourceSkipDecision
-import cz.jobscout.app.domain.network.DataUsageInterceptor
+import cz.jobscout.app.domain.network.tagDataUsageSource
 import cz.jobscout.app.domain.packs.PortalSourceConfig
 import cz.jobscout.app.domain.pipeline.PipelineRequest
 import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
@@ -117,8 +117,7 @@ class PortalFetcher(
 
                     val reqBuilder = Request.Builder()
                         .url(searchUrl)
-                        .header(DataUsageInterceptor.HEADER_SOURCE_ID, portal.id)
-                        .header(DataUsageInterceptor.HEADER_SOURCE_NAME, portal.displayName)
+                        .tagDataUsageSource(portal.id, portal.displayName)
                         .header("User-Agent", decision.userAgent)
                         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                         .header("Accept-Language", "cs-CZ,cs;q=0.9,en-US;q=0.8,en;q=0.7")

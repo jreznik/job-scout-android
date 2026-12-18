@@ -4,7 +4,16 @@ import cz.jobscout.app.data.db.DataUsageDao
 import cz.jobscout.app.data.db.DataUsageEntity
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
+
+data class DataUsageSourceTag(
+    val sourceId: String,
+    val sourceName: String
+)
+
+fun Request.Builder.tagDataUsageSource(sourceId: String, sourceName: String): Request.Builder =
+    tag(DataUsageSourceTag::class.java, DataUsageSourceTag(sourceId, sourceName))
 
 data class DataUsageSummary(
     val wifiBytes: Long,
@@ -105,12 +114,21 @@ class DataUsageInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
-        val sourceId = original.header(HEADER_SOURCE_ID) ?: original.url.host
-        val sourceName = original.header(HEADER_SOURCE_NAME) ?: sourceId
-        val cleanRequest = original.newBuilder()
-            .removeHeader(HEADER_SOURCE_ID)
-            .removeHeader(HEADER_SOURCE_NAME)
-            .build()
+        val tag = original.tag(DataUsageSourceTag::class.java)
+        val sourceId = tag?.sourceId?.takeIf { it.isNotBlank() }
+            ?: original.header(HEADER_SOURCE_ID)
+            ?: original.url.host
+        val sourceName = tag?.sourceName?.takeIf { it.isNotBlank() }
+            ?: original.header(HEADER_SOURCE_NAME)
+            ?: sourceId
+        val cleanRequest = if (original.header(HEADER_SOURCE_ID) != null || original.header(HEADER_SOURCE_NAME) != null) {
+            original.newBuilder()
+                .removeHeader(HEADER_SOURCE_ID)
+                .removeHeader(HEADER_SOURCE_NAME)
+                .build()
+        } else {
+            original
+        }
 
         val reqHeaderBytes = cleanRequest.headers.toString().length.toLong() + cleanRequest.url.toString().length.toLong()
         val reqBodyBytes = runCatching { cleanRequest.body?.contentLength()?.coerceAtLeast(0L) ?: 0L }.getOrDefault(0L)
