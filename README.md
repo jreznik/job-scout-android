@@ -109,7 +109,8 @@ Data: Room databáze (`job_listings`, `portal_states`, `app_kv`). Profily hledá
 - překlad HR žargonu a posouzení nejasných inzerátů stejným modelem;
 - hodnocení shody u každé nabídky a řazení podle hodnocení, stáří inzerátu a mzdy;
 - spolehlivější běh na pozadí s návodem podle výrobce (Samsung, Xiaomi/Redmi/POCO, Motorola);
-- dialog *O aplikaci* v Nastavení, který se automaticky zobrazí jen při prvním spuštění.
+- dialog *O aplikaci* v Nastavení, který se automaticky zobrazí jen při prvním spuštění;
+- sloučení stejného inzerátu nalezeného na více portálech do jedné karty se štítky zdrojových portálů a společným stavem (skryto, zajímavé, osloveno).
 
 ## Jak přispět
 
