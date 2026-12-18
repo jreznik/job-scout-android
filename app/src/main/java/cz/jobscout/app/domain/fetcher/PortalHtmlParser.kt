@@ -17,7 +17,9 @@ data class ParsedJobListing(
     val publishedText: String,
     val sourceId: String = portalId.id,
     val isDirectEmployerHint: Boolean? = null,
-    val extractedByTier: ParseTier = ParseTier.TIER2_CSS
+    val extractedByTier: ParseTier = ParseTier.TIER2_CSS,
+    /** Label of the AI model that extracted this listing (Tier 3 only); empty = deterministic. */
+    val aiModelUsed: String = ""
 )
 
 object PortalHtmlParser {

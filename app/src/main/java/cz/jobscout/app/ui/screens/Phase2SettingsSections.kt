@@ -57,6 +57,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
+import cz.jobscout.app.domain.ai.AiEngine
+import cz.jobscout.app.domain.ai.AiProvenance
+import cz.jobscout.app.domain.ai.AiUsageSummary
+import cz.jobscout.app.ui.theme.AiBadgeColors
+import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
 import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
@@ -210,6 +215,11 @@ fun NaturalLanguageProfileDialog(
                         label = { Text("Název profilu") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        if (p.usedOnDeviceLlm) AiProvenance.outputProvenanceLine(activeEngineForPreview()) else AiProvenance.outputProvenanceLine(AiEngine.RULES),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (p.usedOnDeviceLlm) AiBadgeColors.Ink else ScoutColors.InkMuted
                     )
                     p.extractedHighlights.forEach { hl ->
                         Text("• " + hl, style = MaterialTheme.typography.bodyMedium)
@@ -444,7 +454,9 @@ fun GemmaAiAssistantCard(
     onStartDownload: (GemmaModelVariant) -> Unit,
     onPauseDownload: () -> Unit,
     onCancelDownload: () -> Unit,
-    onDeleteModel: () -> Unit
+    onDeleteModel: () -> Unit,
+    aiUsage: AiUsageSummary = AiUsageSummary.EMPTY,
+    activeEngine: AiEngine = AiEngine.RULES
 ) {
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -473,6 +485,48 @@ fun GemmaAiAssistantCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = ScoutColors.InkMuted
             )
+
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (activeEngine.isModel) AiBadgeColors.Bg else ScoutColors.PaperBg,
+                border = BorderStroke(1.dp, if (activeEngine.isModel) AiBadgeColors.Border else ScoutColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "Zpracování nabídek: " + AiProvenance.activeEngineLabel(activeEngine),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (activeEngine.isModel) AiBadgeColors.Ink else ScoutColors.ForestDark
+                    )
+                    if (!activeEngine.isModel && installedModel.variant != GemmaModelVariant.NONE) {
+                        Text(
+                            "Model je stažený, ale tato verze aplikace ho při kontrole zatím nespouští.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                    }
+                    if (aiUsage.assistedJobs > 0) {
+                        Text(
+                            "✦ AI pomohla u " + aiUsage.assistedJobs + " uložených nabídek (" + aiUsage.models.joinToString(", ") + ")",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AiBadgeColors.Ink
+                        )
+                        Text(
+                            aiUsage.byContribution.entries.joinToString(" · ") { it.key.labelCz + ": " + it.value },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                    } else {
+                        Text(
+                            "Zatím žádná uložená nabídka nebyla zpracována AI modelem.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                    }
+                }
+            }
 
             if (downloadProgress.state == "RUNNING" || downloadProgress.state == "PAUSED") {
                 Spacer(Modifier.height(10.dp))
@@ -580,6 +634,11 @@ fun PendingParserFixesCard(
                             fix.dryRunNotes + " · vzorků: " + fix.sampleCount,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (fix.dryRunValid) ScoutColors.ForestDark else Color(0xFFB3261E)
+                        )
+                        Text(
+                            AiProvenance.parserFixOrigin(fix.generatedBy),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (fix.generatedBy.isNotBlank()) AiBadgeColors.Ink else ScoutColors.InkMuted
                         )
                         if (fix.sampleListingsJson.isNotBlank() && fix.sampleListingsJson != "[]") {
                             Text(
@@ -777,3 +836,6 @@ private fun RuleChipListEditor(
         }
     }
 }
+
+
+private fun activeEngineForPreview(): AiEngine = ResilientParsingPipeline.DEFAULT_LLM_FALLBACK.engine

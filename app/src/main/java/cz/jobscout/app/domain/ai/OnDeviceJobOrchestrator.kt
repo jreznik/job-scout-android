@@ -25,7 +25,9 @@ data class HrJargonTranslation(
 
 data class HrJargonReport(
     val translations: List<HrJargonTranslation>,
-    val unclearCriteriaNotes: List<String>
+    val unclearCriteriaNotes: List<String>,
+    /** Backend that produced this report; the dictionary path is deterministic. */
+    val engine: AiEngine = AiEngine.RULES
 )
 
 /**

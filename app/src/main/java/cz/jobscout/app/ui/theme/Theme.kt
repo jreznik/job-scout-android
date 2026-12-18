@@ -94,3 +94,10 @@ fun JobScoutTheme(content: @Composable () -> Unit) {
         content = content
     )
 }
+
+/** Distinct violet palette reserved for real AI-model provenance badges. */
+object AiBadgeColors {
+    val Bg = androidx.compose.ui.graphics.Color(0xFFF1ECFB)
+    val Border = androidx.compose.ui.graphics.Color(0xFFCDBDF0)
+    val Ink = androidx.compose.ui.graphics.Color(0xFF4B2E83)
+}

@@ -63,6 +63,8 @@ import androidx.compose.material3.HorizontalDivider
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
+import cz.jobscout.app.domain.ai.AiProvenance
+import cz.jobscout.app.ui.theme.AiBadgeColors
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.PortalWebViewActivity
@@ -318,6 +320,7 @@ private fun JobCard(
     val mergedSources = remember(job.mergedSourcesJson, job.portalId, job.url) {
         JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
     }
+    val aiBadge = remember(job.aiModelUsed, job.aiContributions) { AiProvenance.jobCardBadge(job) }
     val relevanceReasons = remember(job.scoreReasons, job.hasHomeOffice, job.isDirectEmployer, job.salaryMin, job.location) {
         val parsed = job.scoreReasons.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(4)
         if (parsed.isNotEmpty()) parsed else buildList {
@@ -471,6 +474,14 @@ private fun JobCard(
                                 border = Color(0xFFB3DCC9)
                             )
                         }
+                        aiBadge?.let { badge ->
+                            BenefitBadge(
+                                text = badge,
+                                bg = AiBadgeColors.Bg,
+                                ink = AiBadgeColors.Ink,
+                                border = AiBadgeColors.Border
+                            )
+                        }
                     }
                 }
             }
@@ -558,6 +569,13 @@ private fun JobDetailDialog(
                         (if (job.location.isNotBlank()) " · " + job.location else ""),
                     style = MaterialTheme.typography.bodyMedium
                 )
+                AiProvenance.jobCardBadge(job)?.let { badge ->
+                    Text(
+                        badge.removePrefix("✦ ").let { "✦ AI model pomohl s touto nabídkou: $it" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AiBadgeColors.Ink
+                    )
+                }
                 if (job.matchScore > 0) {
                     Text(
                         "Hodnocení shody: " + job.matchScore + " %",
@@ -596,6 +614,11 @@ private fun JobDetailDialog(
                 if (jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty()) {
                     HorizontalDivider(color = ScoutColors.CardBorder)
                     Text("Překladač HR žargonu", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        AiProvenance.outputProvenanceLine(jargon.engine),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (jargon.engine.isModel) AiBadgeColors.Ink else ScoutColors.InkMuted
+                    )
                     jargon.translations.forEach { tr ->
                         Text("• " + tr.phrase + ": " + tr.plainCzechMeaning, style = MaterialTheme.typography.bodySmall)
                     }

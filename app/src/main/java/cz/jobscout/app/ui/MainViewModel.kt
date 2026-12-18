@@ -16,6 +16,10 @@ import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.domain.ai.AiCoreAvailabilityChecker
+import cz.jobscout.app.domain.ai.AiEngine
+import cz.jobscout.app.domain.ai.AiProvenance
+import cz.jobscout.app.domain.ai.AiUsageSummary
+import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
 import cz.jobscout.app.domain.ai.InstalledModelInfo
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
@@ -27,6 +31,7 @@ import cz.jobscout.app.domain.scoring.JobScoringEngine
 import cz.jobscout.app.server.LocalWifiServer
 import cz.jobscout.app.worker.WorkScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +70,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val pendingParserFixes: StateFlow<List<PendingParserFixEntity>> = repo.observePendingParserFixes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val aiUsageSummary: StateFlow<AiUsageSummary> = repo.observeAiProvenance()
+        .map { AiProvenance.summarize(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiUsageSummary.EMPTY)
+
+    /** Engine that really runs during checks (the Tier-3 backend wired into the fetchers). */
+    val activeAiEngine: AiEngine = ResilientParsingPipeline.DEFAULT_LLM_FALLBACK.engine
 
     val directCompaniesPack: DirectCompaniesPack? by lazy { repo.getDirectCompaniesPack() }
 
@@ -146,13 +158,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val total304 = res.summaries.count { it.notModified304 } + res.directSummaries.count { it.notModified304 }
                 val directNote = if (res.checkedDirectCompanies > 0) " + " + res.checkedDirectCompanies + " firem" else ""
                 val cacheNote = if (total304 > 0) " (" + total304 + "× HTTP 304 ušetřeno)" else ""
-                _statusBanner.value = when {
+                val base = when {
                     blocked > 0 -> "Zkontrolováno " + res.checkedPortals + " portálů" + directNote +
                         ", nových shod: " + res.newMatchingCount + ". (" + blocked + " portálů dočasně pozastaveno)"
                     res.newMatchingCount > 0 -> "Nalezeno " + res.newMatchingCount + " nových shod (celkem " +
                         res.totalFetched + " nabídek)" + cacheNote + "."
                     else -> "Zkontrolováno " + res.checkedPortals + " portálů" + directNote + cacheNote + " — žádné nové shody."
                 }
+                val aiNote = AiProvenance.checkBannerSuffix(res.aiModelsUsed, res.aiAssistedJobs, res.aiContributions)
+                _statusBanner.value = base.trimEnd('.') + " • " + aiNote
             } catch (e: Exception) {
                 _statusBanner.value = "Chyba při kontrole: " + (e.message ?: "neznámá chyba")
             } finally {

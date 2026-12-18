@@ -29,9 +29,14 @@ data class PipelineRequest(
  * - Tier 3: Bounded on-device Gemma 4 fallback over sanitized HTML skeleton
  */
 class ResilientParsingPipeline(
-    private val llmFallback: LlmExtractionFallback = NoOpLlmExtractionFallback,
+    private val llmFallback: LlmExtractionFallback = DEFAULT_LLM_FALLBACK,
     private val skeletonMaxChars: Int = 4_000
 ) {
+    companion object {
+        /** The Tier-3 backend wired into production fetchers. Currently no inference runtime is bundled. */
+        val DEFAULT_LLM_FALLBACK: LlmExtractionFallback = NoOpLlmExtractionFallback
+    }
+
     suspend fun execute(request: PipelineRequest): ParseResult {
         val start = System.currentTimeMillis()
         val preFailure = ResponseClassifier.classifyBeforeParse(
@@ -160,7 +165,12 @@ class ResilientParsingPipeline(
                 if (llmRes.listings.isNotEmpty()) {
                     ParseResult(
                         sourceId = request.sourceId,
-                        listings = llmRes.listings.map { it.copy(extractedByTier = ParseTier.TIER3_LLM) },
+                        listings = llmRes.listings.map {
+                            it.copy(
+                                extractedByTier = ParseTier.TIER3_LLM,
+                                aiModelUsed = if (llmRes.engine.isModel) llmRes.engine.shortLabel else ""
+                            )
+                        },
                         tierUsed = ParseTier.TIER3_LLM,
                         failureReason = ParseFailureReason.NONE,
                         httpStatus = request.httpStatus,

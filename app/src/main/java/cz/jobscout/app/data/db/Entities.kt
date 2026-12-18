@@ -28,7 +28,16 @@ data class JobListingEntity(
     val mergedSourcesJson: String = "[]",
     val isDirectEmployer: Boolean = false,
     val matchScore: Int = 0,
-    val scoreReasons: String = ""
+    val scoreReasons: String = "",
+    /** Comma-separated labels of AI models that really processed this job (empty = rules only). */
+    val aiModelUsed: String = "",
+    /** Pipe-separated Czech contribution tags, e.g. "Parsování|Shrnutí". */
+    val aiContributions: String = ""
+)
+
+data class AiProvenanceRow(
+    val aiModelUsed: String,
+    val aiContributions: String
 )
 
 @Entity(tableName = "portal_states")
@@ -94,7 +103,9 @@ data class PendingParserFixEntity(
     val dryRunValid: Boolean,
     val dryRunNotes: String,
     val createdAt: Long = System.currentTimeMillis(),
-    val status: String = "PENDING" // PENDING, APPROVED, REJECTED
+    val status: String = "PENDING", // PENDING, APPROVED, REJECTED
+    /** Model label that generated the proposal; empty = structural heuristic. */
+    val generatedBy: String = ""
 )
 
 @Entity(tableName = "app_kv")

@@ -151,7 +151,8 @@ class SelfHealingCoordinator(
             dryRunValid = dryRun.valid,
             dryRunNotes = dryRun.notes,
             createdAt = System.currentTimeMillis(),
-            status = "PENDING"
+            status = "PENDING",
+            generatedBy = "" // structural heuristic, no model involved
         )
         fixDao.upsert(entity)
         return entity

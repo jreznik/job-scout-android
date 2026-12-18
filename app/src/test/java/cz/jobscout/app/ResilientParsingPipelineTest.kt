@@ -176,6 +176,7 @@ class ResilientParsingPipelineTest {
 
         // 3. With a ready LLM fallback -> TIER3_LLM succeeds
         val fakeLlm = object : LlmExtractionFallback {
+            override val engine = cz.jobscout.app.domain.ai.AiEngine.GEMMA_E2B
             override fun isModelReady(): Boolean = true
             override suspend fun extractListings(sourceId: String, baseUrl: String, htmlSkeleton: String): LlmFallbackResult =
                 LlmFallbackResult.Extracted(
@@ -191,7 +192,8 @@ class ResilientParsingPipelineTest {
                             snippet = "Home office",
                             publishedText = ""
                         )
-                    )
+                    ),
+                    cz.jobscout.app.domain.ai.AiEngine.GEMMA_E2B
                 )
         }
         val llmPipeline = ResilientParsingPipeline(llmFallback = fakeLlm)
@@ -202,5 +204,7 @@ class ResilientParsingPipelineTest {
         assertEquals(ParseFailureReason.NONE, resWithLlm.failureReason)
         assertEquals(1, resWithLlm.listings.size)
         assertEquals(ParseTier.TIER3_LLM, resWithLlm.listings[0].extractedByTier)
+        assertEquals("Gemma 4 E2B", resWithLlm.listings[0].aiModelUsed)
+        assertEquals("", resNoModel.listings.firstOrNull()?.aiModelUsed ?: "")
     }
 }

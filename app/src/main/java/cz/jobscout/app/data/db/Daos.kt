@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface JobListingDao {
+    @Query("SELECT aiModelUsed, aiContributions FROM job_listings WHERE aiModelUsed != ''")
+    fun observeAiProvenance(): Flow<List<AiProvenanceRow>>
+
     @Query("SELECT * FROM job_listings WHERE isHidden = 0 AND matchesFilters = 1 ORDER BY matchScore DESC, fetchedAt DESC")
     fun observeMatchingJobs(): Flow<List<JobListingEntity>>
 

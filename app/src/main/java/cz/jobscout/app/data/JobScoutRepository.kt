@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
+import cz.jobscout.app.domain.ai.AiContribution
+import cz.jobscout.app.domain.ai.AiProvenance
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -50,7 +52,10 @@ data class CheckRunResult(
     val totalFetched: Int,
     val summaries: List<PortalFetchSummary>,
     val checkedDirectCompanies: Int = 0,
-    val directSummaries: List<DirectCompanyFetchSummary> = emptyList()
+    val directSummaries: List<DirectCompanyFetchSummary> = emptyList(),
+    val aiAssistedJobs: Int = 0,
+    val aiModelsUsed: Set<String> = emptySet(),
+    val aiContributions: Set<AiContribution> = emptySet()
 )
 
 class JobScoutRepository(context: Context) {
@@ -189,6 +194,8 @@ class JobScoutRepository(context: Context) {
     fun observeFavorites(): Flow<List<JobListingEntity>> = jobDao.observeFavorites()
     fun observePortals(): Flow<List<PortalStateEntity>> = portalDao.observeAll()
     fun observeDataUsage(): Flow<List<DataUsageEntity>> = dataUsageDao.observeAll()
+    fun observeAiProvenance() = jobDao.observeAiProvenance()
+
     fun observePendingParserFixes(): Flow<List<PendingParserFixEntity>> = pendingFixDao.observePending()
 
     fun observeFilterConfig(): Flow<FilterConfig> =
@@ -408,6 +415,7 @@ class JobScoutRepository(context: Context) {
         val summaries = mutableListOf<PortalFetchSummary>()
         var totalFetched = 0
         var newMatching = 0
+        val aiListings = mutableListOf<cz.jobscout.app.domain.fetcher.ParsedJobListing>()
 
         for (portal in enabledPortals) {
             val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
@@ -428,6 +436,7 @@ class JobScoutRepository(context: Context) {
             )
             summaries += summary
             totalFetched += parsedList.size
+            aiListings += parsedList.filter { it.aiModelUsed.isNotBlank() }
             newMatching += persistParsedListings(parsedList, config)
         }
 
@@ -454,6 +463,7 @@ class JobScoutRepository(context: Context) {
             )
             directSummaries += summary
             totalFetched += parsedList.size
+            aiListings += parsedList.filter { it.aiModelUsed.isNotBlank() }
             newMatching += persistParsedListings(parsedList, config)
         }
 
@@ -463,7 +473,10 @@ class JobScoutRepository(context: Context) {
             totalFetched = totalFetched,
             summaries = summaries,
             checkedDirectCompanies = selectedCompanies.size,
-            directSummaries = directSummaries
+            directSummaries = directSummaries,
+            aiAssistedJobs = aiListings.size,
+            aiModelsUsed = aiListings.map { it.aiModelUsed }.toSet(),
+            aiContributions = if (aiListings.isNotEmpty()) setOf(AiContribution.PARSING) else emptySet()
         )
     }
 
@@ -510,8 +523,10 @@ class JobScoutRepository(context: Context) {
                 userNote = existing?.userNote ?: "",
                 fetchedAt = existing?.fetchedAt ?: now,
                 publishedText = item.publishedText,
-                isDirectEmployer = (item.isDirectEmployerHint == true) || sourceId.startsWith("company:")
-            )
+                isDirectEmployer = (item.isDirectEmployerHint == true) || sourceId.startsWith("company:"),
+                aiModelUsed = existing?.aiModelUsed ?: "",
+                aiContributions = existing?.aiContributions ?: ""
+            ).let { AiProvenance.recordByLabel(it, item.aiModelUsed, AiContribution.PARSING) }
             val scoreRes = JobScoringEngine.score(entity, config, now)
             entity.copy(
                 matchesFilters = entity.matchesFilters && !scoreRes.dealBreakerTriggered,
@@ -521,7 +536,9 @@ class JobScoutRepository(context: Context) {
         }
 
         val combined = existingAll + incomingEntities
-        val merged = JobDeduplicator.deduplicate(combined).map { item ->
+        val incomingById = incomingEntities.associateBy { it.id }
+        val merged = JobDeduplicator.deduplicate(combined).map { deduped ->
+            val item = AiProvenance.carryOver(deduped, incomingById[deduped.id])
             val scoreRes = JobScoringEngine.score(item, config, now)
             item.copy(
                 matchesFilters = item.matchesFilters && !scoreRes.dealBreakerTriggered,

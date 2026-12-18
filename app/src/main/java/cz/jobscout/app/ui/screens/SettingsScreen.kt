@@ -110,6 +110,8 @@ fun SettingsScreen(
     onCancelModelDownload: () -> Unit = {},
     onDeleteModel: () -> Unit = {},
     pendingParserFixes: List<PendingParserFixEntity> = emptyList(),
+    aiUsageSummary: cz.jobscout.app.domain.ai.AiUsageSummary = cz.jobscout.app.domain.ai.AiUsageSummary.EMPTY,
+    activeAiEngine: cz.jobscout.app.domain.ai.AiEngine = cz.jobscout.app.domain.ai.AiEngine.RULES,
     onApproveParserFix: (String) -> Unit = {},
     onRejectParserFix: (String) -> Unit = {},
     backgroundHealth: BackgroundHealthStatus? = null,
@@ -498,7 +500,9 @@ fun SettingsScreen(
                 onStartDownload = onStartModelDownload,
                 onPauseDownload = onPauseModelDownload,
                 onCancelDownload = onCancelModelDownload,
-                onDeleteModel = onDeleteModel
+                onDeleteModel = onDeleteModel,
+                aiUsage = aiUsageSummary,
+                activeEngine = activeAiEngine
             )
         }
 

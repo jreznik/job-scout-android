@@ -69,6 +69,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val problematicSources by vm.problematicSources.collectAsStateWithLifecycle()
     val dataUsageEntries by vm.dataUsageEntries.collectAsStateWithLifecycle()
     val pendingParserFixes by vm.pendingParserFixes.collectAsStateWithLifecycle()
+    val aiUsageSummary by vm.aiUsageSummary.collectAsStateWithLifecycle()
     val aiCoreStatus by vm.aiCoreStatus.collectAsStateWithLifecycle()
     val installedModel by vm.installedModel.collectAsStateWithLifecycle()
     val modelDownloadProgress by vm.modelDownloadProgress.collectAsStateWithLifecycle()
@@ -239,6 +240,8 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onCancelModelDownload = vm::cancelModelDownload,
                     onDeleteModel = vm::deleteInstalledModel,
                     pendingParserFixes = pendingParserFixes,
+                    aiUsageSummary = aiUsageSummary,
+                    activeAiEngine = vm.activeAiEngine,
                     onApproveParserFix = vm::approveParserFix,
                     onRejectParserFix = vm::rejectParserFix,
                     backgroundHealth = vm.getBackgroundHealthStatus(appSettings),
