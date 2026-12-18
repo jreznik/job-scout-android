@@ -1,6 +1,9 @@
 package cz.jobscout.app.data
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import cz.jobscout.app.data.db.AppDatabase
 import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.JobListingEntity
@@ -13,8 +16,22 @@ import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.data.model.SearchProfile
+import cz.jobscout.app.domain.ai.ActiveEngineResolution
+import cz.jobscout.app.domain.ai.AiInferenceRouter
+import cz.jobscout.app.domain.ai.AiTaskExecutors
+import cz.jobscout.app.domain.ai.CheckBudget
 import cz.jobscout.app.domain.ai.GemmaModelManager
+import cz.jobscout.app.domain.ai.HrJargonReport
+import cz.jobscout.app.domain.ai.LiteRtLmInferenceEngine
+import cz.jobscout.app.domain.ai.MlKitAiCoreInferenceEngine
+import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
+import cz.jobscout.app.domain.ai.RoutedLlmExtractionFallback
 import cz.jobscout.app.domain.ai.SelfHealingCoordinator
+import cz.jobscout.app.domain.ai.cloud.CloudAiClient
+import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
+import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
+import cz.jobscout.app.domain.ai.cloud.SecureApiKeyStore
+import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetchSummary
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetcher
@@ -73,8 +90,8 @@ class JobScoutRepository(context: Context) {
         storageDir = File(appContext.filesDir, "portal-packs")
     )
     val gemmaModelManager = GemmaModelManager(appContext)
-    val selfHealingCoordinator = SelfHealingCoordinator(pendingFixDao)
     private val networkStateProvider = AndroidNetworkStateProvider(appContext)
+    val secureApiKeyStore: SecureApiKeyStore = SecureApiKeyStore.createAndroid(appContext)
 
     private val sharedHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -88,9 +105,41 @@ class JobScoutRepository(context: Context) {
         )
         .build()
 
+    val cloudAiClient = CloudAiClient(sharedHttpClient)
+    private val localGemmaEngine = LiteRtLmInferenceEngine(
+        gemmaModelManager = gemmaModelManager,
+        cacheDir = File(appContext.cacheDir, "litertlm-cache")
+    )
+    private val localAiCoreEngine = MlKitAiCoreInferenceEngine()
+
+    val aiInferenceRouter = AiInferenceRouter(
+        settingsProvider = { getAppSettings() },
+        localGemma = localGemmaEngine,
+        localAiCore = localAiCoreEngine,
+        cloudClient = cloudAiClient,
+        apiKeyStore = secureApiKeyStore,
+        isChargingProvider = { isDeviceCharging() }
+    )
+
+    @Volatile
+    private var activeCheckBudget: CheckBudget? = null
+
+    private val routedLlmFallback = RoutedLlmExtractionFallback(
+        router = aiInferenceRouter,
+        budgetProvider = { activeCheckBudget }
+    )
+
+    private val parsingPipeline = ResilientParsingPipeline(llmFallback = routedLlmFallback)
+
+    val selfHealingCoordinator = SelfHealingCoordinator(
+        fixDao = pendingFixDao,
+        aiRouter = aiInferenceRouter
+    )
+
     private val fetcher = PortalFetcher(
         portalStateDao = portalDao,
         sourceHealthDao = sourceHealthDao,
+        pipeline = parsingPipeline,
         client = sharedHttpClient,
         onLayoutDrift = { sourceId, sourceName, baseUrl, html ->
             selfHealingCoordinator.analyzeAndQueueProposal(sourceId, sourceName, baseUrl, html)
@@ -99,11 +148,18 @@ class JobScoutRepository(context: Context) {
 
     private val directCompanyFetcher = DirectCompanyFetcher(
         sourceHealthDao = sourceHealthDao,
+        pipeline = parsingPipeline,
         client = sharedHttpClient,
         onLayoutDrift = { sourceId, sourceName, baseUrl, html ->
             selfHealingCoordinator.analyzeAndQueueProposal(sourceId, sourceName, baseUrl, html)
         }
     )
+
+    private fun isDeviceCharging(): Boolean = runCatching {
+        val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    }.getOrDefault(true)
 
     companion object {
         private const val KEY_FILTER_CONFIG = "filter_config"
@@ -433,6 +489,10 @@ class JobScoutRepository(context: Context) {
         var totalFetched = 0
         var newMatching = 0
         val aiListings = mutableListOf<cz.jobscout.app.domain.fetcher.ParsedJobListing>()
+        val checkBudget = CheckBudget(settings.aiMaxCallsPerCheck)
+        activeCheckBudget = checkBudget
+        routedLlmFallback.refreshResolvedEngine()
+        val fetchedIds = linkedSetOf<String>()
 
         for (portal in enabledPortals) {
             val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
@@ -454,6 +514,7 @@ class JobScoutRepository(context: Context) {
             summaries += summary
             totalFetched += parsedList.size
             aiListings += parsedList.filter { it.aiModelUsed.isNotBlank() }
+            parsedList.forEach { fetchedIds += it.id }
             newMatching += persistParsedListings(parsedList, config)
         }
 
@@ -481,8 +542,36 @@ class JobScoutRepository(context: Context) {
             directSummaries += summary
             totalFetched += parsedList.size
             aiListings += parsedList.filter { it.aiModelUsed.isNotBlank() }
+            parsedList.forEach { fetchedIds += it.id }
             newMatching += persistParsedListings(parsedList, config)
         }
+
+        val modelsUsed = aiListings.map { it.aiModelUsed }.toMutableSet()
+        val contributions = mutableSetOf<AiContribution>()
+        if (aiListings.isNotEmpty()) contributions += AiContribution.PARSING
+        val assistedJobIds = aiListings.map { it.id }.toMutableSet()
+
+        // Hook 2: Semantic relevance calibration & Czech "Proč je relevantní" enrichment within check budget
+        val activeRes = aiInferenceRouter.resolveActiveEngine(settings)
+        if (activeRes.ready && checkBudget.remaining() > 0 && fetchedIds.isNotEmpty()) {
+            val candidates = jobDao.getAllSync()
+                .filter { it.id in fetchedIds && it.matchesFilters && !it.isHidden }
+                .filter { AiContribution.SCORING !in AiProvenance.parseContributions(it.aiContributions) }
+                .sortedWith(compareByDescending<JobListingEntity> { it.matchScore in 35..85 }.thenByDescending { it.matchScore })
+                .take(checkBudget.remaining())
+
+            for (candidate in candidates) {
+                if (checkBudget.remaining() <= 0) break
+                val enriched = AiTaskExecutors.enrichJobRelevance(candidate, config, aiInferenceRouter, checkBudget)
+                if (enriched != null) {
+                    jobDao.upsertAll(listOf(enriched.updatedJob))
+                    modelsUsed += enriched.engine.shortLabel
+                    contributions += AiContribution.SCORING
+                    assistedJobIds += enriched.updatedJob.id
+                }
+            }
+        }
+        activeCheckBudget = null
 
         return CheckRunResult(
             checkedPortals = enabledPortals.size,
@@ -491,9 +580,9 @@ class JobScoutRepository(context: Context) {
             summaries = summaries,
             checkedDirectCompanies = selectedCompanies.size,
             directSummaries = directSummaries,
-            aiAssistedJobs = aiListings.size,
-            aiModelsUsed = aiListings.map { it.aiModelUsed }.toSet(),
-            aiContributions = if (aiListings.isNotEmpty()) setOf(AiContribution.PARSING) else emptySet()
+            aiAssistedJobs = assistedJobIds.size,
+            aiModelsUsed = modelsUsed,
+            aiContributions = contributions
         )
     }
 
@@ -572,5 +661,45 @@ class JobScoutRepository(context: Context) {
         jobDao.upsertAll(merged)
 
         return merged.count { it.matchesFilters && !it.isHidden && it.dedupGroupKey !in existingGroupKeys && existingById[it.id] == null }
+    }
+
+    suspend fun resolveActiveAiEngine(settings: AppSettings? = null): ActiveEngineResolution =
+        aiInferenceRouter.resolveActiveEngine(settings)
+
+    fun saveCloudApiKey(provider: CloudAiProvider, rawKey: String) {
+        secureApiKeyStore.saveKey(provider, rawKey)
+    }
+
+    fun deleteCloudApiKey(provider: CloudAiProvider) {
+        secureApiKeyStore.deleteKey(provider)
+    }
+
+    fun getMaskedCloudApiKeys(): Map<CloudAiProvider, String> =
+        secureApiKeyStore.snapshotMaskedKeys()
+
+    suspend fun testCloudConnection(
+        provider: CloudAiProvider,
+        rawKeyOverride: String?,
+        modelOverride: String?
+    ): ConnectionTestResult {
+        val settings = getAppSettings()
+        val key = rawKeyOverride?.trim()?.takeIf { it.isNotBlank() }
+            ?: secureApiKeyStore.getKey(provider)
+            ?: return ConnectionTestResult.Failed("Nejprve zadejte nebo uložte API klíč pro " + provider.displayName + ".")
+        val model = modelOverride?.trim()?.takeIf { it.isNotBlank() }
+            ?: aiInferenceRouter.modelFor(provider, settings)
+        return cloudAiClient.testConnection(provider, key, model)
+    }
+
+    suspend fun parseNaturalLanguageProfile(prompt: String): NaturalLanguageProfilePreview =
+        AiTaskExecutors.parseNaturalLanguageProfile(prompt, aiInferenceRouter)
+
+    suspend fun explainJobAndHrJargon(job: JobListingEntity): HrJargonReport {
+        val report = AiTaskExecutors.explainJobAndHrJargon(job, aiInferenceRouter)
+        if (report.engine.isModel) {
+            val updated = AiProvenance.record(job, report.engine, AiContribution.SUMMARY)
+            jobDao.upsertAll(listOf(updated))
+        }
+        return report
     }
 }

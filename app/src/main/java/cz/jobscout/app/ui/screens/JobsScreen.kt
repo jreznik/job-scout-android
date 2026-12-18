@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,8 +72,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.PortalId
-import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
+import cz.jobscout.app.domain.ai.ActiveEngineResolution
+import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
+import cz.jobscout.app.domain.ai.HrJargonReport
+import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
+import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
+import kotlinx.coroutines.launch
 import cz.jobscout.app.ui.theme.AiBadgeColors
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.data.model.ProfileState
@@ -102,7 +109,10 @@ fun JobsScreen(
     onRetrySource: (String) -> Unit = {},
     onDisableSource: (String) -> Unit = {},
     sortOption: JobSortOption = JobSortOption.MATCH_SCORE,
-    onSelectSort: (JobSortOption) -> Unit = {}
+    onSelectSort: (JobSortOption) -> Unit = {},
+    activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
+    onParseNaturalLanguageProfile: (suspend (String) -> NaturalLanguageProfilePreview)? = null,
+    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -156,7 +166,9 @@ fun JobsScreen(
             onHide = {
                 onHideJob(selected.id)
                 detailJob = null
-            }
+            },
+            activeAiResolution = activeAiResolution,
+            onExplainJobWithAi = onExplainJobWithAi
         )
     }
 
@@ -658,7 +670,9 @@ private fun JobDetailDialog(
     onDismiss: () -> Unit,
     onOpenUrl: (url: String, title: String) -> Unit,
     onToggleFavorite: () -> Unit,
-    onHide: () -> Unit
+    onHide: () -> Unit,
+    activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
+    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null
 ) {
     val sources = remember(job.mergedSourcesJson, job.portalId, job.url) {
         val parsed = JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
@@ -674,9 +688,11 @@ private fun JobDetailDialog(
             )
         )
     }
-    val jargon = remember(job.id, job.snippet, job.salaryText) {
-        OnDeviceJobOrchestrator.evaluateHrJargon(job)
+    val scope = rememberCoroutineScope()
+    var jargon by remember(job.id, job.snippet, job.salaryText) {
+        mutableStateOf(OnDeviceJobOrchestrator.evaluateHrJargon(job))
     }
+    var isExplainingWithAi by remember(job.id) { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -732,19 +748,46 @@ private fun JobDetailDialog(
                     }
                 }
 
-                if (jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty()) {
+                if (jargon.summaryCz.isNotBlank() || jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty() || (activeAiResolution.ready && onExplainJobWithAi != null)) {
                     HorizontalDivider(color = ScoutColors.CardBorder)
-                    Text("Překladač HR žargonu", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Shrnutí a překladač HR žargonu", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     Text(
-                        AiProvenance.outputProvenanceLine(jargon.engine),
+                        AiProvenance.outputProvenanceLine(jargon.engine, jargon.modelId),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (jargon.engine.isModel) AiBadgeColors.Ink else ScoutColors.InkMuted
                     )
+                    if (jargon.summaryCz.isNotBlank()) {
+                        Text(jargon.summaryCz, style = MaterialTheme.typography.bodySmall)
+                    }
                     jargon.translations.forEach { tr ->
                         Text("• " + tr.phrase + ": " + tr.plainCzechMeaning, style = MaterialTheme.typography.bodySmall)
                     }
                     jargon.unclearCriteriaNotes.forEach { note ->
                         Text("• " + note, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
+                    }
+                    if (activeAiResolution.ready && onExplainJobWithAi != null && !jargon.engine.isModel) {
+                        OutlinedButton(
+                            onClick = {
+                                if (isExplainingWithAi) return@OutlinedButton
+                                isExplainingWithAi = true
+                                scope.launch {
+                                    try {
+                                        jargon = onExplainJobWithAi(job)
+                                    } finally {
+                                        isExplainingWithAi = false
+                                    }
+                                }
+                            },
+                            enabled = !isExplainingWithAi
+                        ) {
+                            if (isExplainingWithAi) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Zpracovávám pomocí " + activeAiResolution.engine.shortLabel + "...")
+                            } else {
+                                Text("✦ Vysvětlit pomocí " + activeAiResolution.engine.shortLabel, color = AiBadgeColors.Ink)
+                            }
+                        }
                     }
                 }
             }

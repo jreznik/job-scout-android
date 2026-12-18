@@ -15,7 +15,9 @@ data class NaturalLanguageProfilePreview(
     val suggestedName: String,
     val config: FilterConfig,
     val extractedHighlights: List<String>,
-    val usedOnDeviceLlm: Boolean = false
+    val usedOnDeviceLlm: Boolean = false,
+    val engine: AiEngine = AiEngine.RULES,
+    val modelId: String = ""
 )
 
 data class HrJargonTranslation(
@@ -27,7 +29,9 @@ data class HrJargonReport(
     val translations: List<HrJargonTranslation>,
     val unclearCriteriaNotes: List<String>,
     /** Backend that produced this report; the dictionary path is deterministic. */
-    val engine: AiEngine = AiEngine.RULES
+    val engine: AiEngine = AiEngine.RULES,
+    val modelId: String = "",
+    val summaryCz: String = ""
 )
 
 /**

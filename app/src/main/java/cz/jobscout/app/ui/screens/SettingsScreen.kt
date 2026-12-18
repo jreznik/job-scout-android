@@ -55,8 +55,11 @@ import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.NotificationMode
+import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiUsageSummary
+import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
+import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.ai.InstalledModelInfo
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
@@ -86,7 +89,13 @@ fun SettingsScreen(
     onDeleteModel: () -> Unit = {},
     pendingParserFixes: List<PendingParserFixEntity> = emptyList(),
     aiUsageSummary: AiUsageSummary = AiUsageSummary.EMPTY,
-    activeAiEngine: AiEngine = AiEngine.RULES,
+    activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, "Režim pravidel"),
+    maskedCloudApiKeys: Map<CloudAiProvider, String> = emptyMap(),
+    cloudTestingProvider: CloudAiProvider? = null,
+    cloudTestResults: Map<CloudAiProvider, ConnectionTestResult> = emptyMap(),
+    onSaveCloudApiKey: (CloudAiProvider, String) -> Unit = { _, _ -> },
+    onDeleteCloudApiKey: (CloudAiProvider) -> Unit = {},
+    onTestCloudConnection: (CloudAiProvider, String?, String?) -> Unit = { _, _, _ -> },
     onApproveParserFix: (String) -> Unit = {},
     onRejectParserFix: (String) -> Unit = {},
     backgroundHealth: BackgroundHealthStatus? = null,
@@ -276,7 +285,13 @@ fun SettingsScreen(
                 onCancelDownload = onCancelModelDownload,
                 onDeleteModel = onDeleteModel,
                 aiUsage = aiUsageSummary,
-                activeEngine = activeAiEngine
+                activeResolution = activeAiResolution,
+                maskedCloudApiKeys = maskedCloudApiKeys,
+                cloudTestingProvider = cloudTestingProvider,
+                cloudTestResults = cloudTestResults,
+                onSaveCloudApiKey = onSaveCloudApiKey,
+                onDeleteCloudApiKey = onDeleteCloudApiKey,
+                onTestCloudConnection = onTestCloudConnection
             )
         }
 

@@ -32,6 +32,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,14 +56,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
+import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.AiUsageSummary
+import cz.jobscout.app.domain.ai.cloud.AiProviderType
+import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
+import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.ui.theme.AiBadgeColors
-import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
+import kotlinx.coroutines.launch
 import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
@@ -84,11 +91,14 @@ import java.util.Locale
 fun NaturalLanguageProfileDialog(
     onDismiss: () -> Unit,
     onSaveProfile: (name: String, config: FilterConfig) -> Unit,
-    confirmLabel: String = "Uložit profil"
+    confirmLabel: String = "Uložit profil",
+    onParsePrompt: (suspend (String) -> NaturalLanguageProfilePreview)? = null
 ) {
+    val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<NaturalLanguageProfilePreview?>(null) }
     var editableName by remember { mutableStateOf("") }
+    var isParsing by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -110,15 +120,42 @@ fun NaturalLanguageProfileDialog(
                 )
                 Button(
                     onClick = {
-                        val parsed = OnDeviceJobOrchestrator.parseNaturalLanguageProfile(prompt)
-                        preview = parsed
-                        editableName = parsed.suggestedName
+                        if (isParsing) return@Button
+                        if (onParsePrompt != null) {
+                            isParsing = true
+                            scope.launch {
+                                try {
+                                    val parsed = onParsePrompt(prompt)
+                                    preview = parsed
+                                    editableName = parsed.suggestedName
+                                } finally {
+                                    isParsing = false
+                                }
+                            }
+                        } else {
+                            val parsed = OnDeviceJobOrchestrator.parseNaturalLanguageProfile(prompt)
+                            preview = parsed
+                            editableName = parsed.suggestedName
+                        }
                     },
-                    enabled = prompt.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary),
+                    enabled = prompt.isNotBlank() && !isParsing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ScoutColors.ForestPrimary,
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Vytvořit náhled profilu")
+                    if (isParsing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Analyzuji popis...")
+                    } else {
+                        Text("Vytvořit náhled profilu")
+                    }
                 }
 
                 preview?.let { p ->
@@ -132,12 +169,21 @@ fun NaturalLanguageProfileDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        if (p.usedOnDeviceLlm) AiProvenance.outputProvenanceLine(activeEngineForPreview()) else AiProvenance.outputProvenanceLine(AiEngine.RULES),
+                        AiProvenance.outputProvenanceLine(p.engine, p.modelId),
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (p.usedOnDeviceLlm) AiBadgeColors.Ink else ScoutColors.InkMuted
+                        color = if (p.engine.isModel) AiBadgeColors.Ink else ScoutColors.InkMuted
                     )
                     p.extractedHighlights.forEach { hl ->
                         Text("• " + hl, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (p.config.mustHaveKeywords.isNotEmpty()) {
+                        Text("• Musí platit: " + p.config.mustHaveKeywords.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = ScoutColors.ForestDark)
+                    }
+                    if (p.config.niceToHaveKeywords.isNotEmpty()) {
+                        Text("• Výhoda: " + p.config.niceToHaveKeywords.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
+                    }
+                    if (p.config.dealBreakerKeywords.isNotEmpty()) {
+                        Text("• Vyloučit: " + p.config.dealBreakerKeywords.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Color(0xFFB3261E))
                     }
                 }
             }
@@ -148,8 +194,11 @@ fun NaturalLanguageProfileDialog(
                     val p = preview ?: return@Button
                     onSaveProfile(editableName.trim().ifEmpty { p.suggestedName }, p.config)
                 },
-                enabled = preview != null,
-                colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
+                enabled = preview != null && !isParsing,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ScoutColors.ForestPrimary,
+                    contentColor = Color.White
+                )
             ) {
                 Text(confirmLabel)
             }
@@ -371,57 +420,65 @@ fun GemmaAiAssistantCard(
     onCancelDownload: () -> Unit,
     onDeleteModel: () -> Unit,
     aiUsage: AiUsageSummary = AiUsageSummary.EMPTY,
-    activeEngine: AiEngine = AiEngine.RULES
+    activeResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, "Režim pravidel"),
+    maskedCloudApiKeys: Map<CloudAiProvider, String> = emptyMap(),
+    cloudTestingProvider: CloudAiProvider? = null,
+    cloudTestResults: Map<CloudAiProvider, ConnectionTestResult> = emptyMap(),
+    onSaveCloudApiKey: (CloudAiProvider, String) -> Unit = { _, _ -> },
+    onDeleteCloudApiKey: (CloudAiProvider) -> Unit = {},
+    onTestCloudConnection: (CloudAiProvider, String?, String?) -> Unit = { _, _, _ -> }
 ) {
+    var selectedCloudTab by remember { mutableStateOf(CloudAiProvider.CLAUDE) }
+    var apiKeyInputs by remember { mutableStateOf<Map<CloudAiProvider, String>>(emptyMap()) }
+    var customModelInputs by remember { mutableStateOf<Map<CloudAiProvider, String>>(emptyMap()) }
+
+    val installedModelCleanName = when (installedModel.variant) {
+        GemmaModelVariant.E2B -> "Gemma 4 E2B"
+        GemmaModelVariant.E4B -> "Gemma 4 E4B"
+        GemmaModelVariant.NONE -> "Žádný"
+    }
+    val installedModelLabel = if (installedModel.variant != GemmaModelVariant.NONE && installedModel.diskSizeBytes > 0L) {
+        installedModelCleanName + " (" + DataUsageInterceptor.formatBytes(installedModel.diskSizeBytes) + ")"
+    } else {
+        installedModelCleanName
+    }
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = ScoutColors.CardSurface),
         border = BorderStroke(1.dp, ScoutColors.CardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("AI asistent (Gemma 4 — 100 % v zařízení)", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Bez cloudu. Pokud telefon nemá nativní AICore, lze na vyžádání stáhnout lokální LiteRT-LM model (s navazováním přes HTTP Range).",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(Modifier.height(10.dp))
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
+                Text("AI asistent (Gemma 4 + cloudové AI)", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Aplikace funguje spolehlivě i zcela bez AI. Se zapnutým lokálním modelem (Gemma 4 / AICore) nebo vlastním API klíčem získáte chytřejší tvorbu filtrů, lepší hodnocení nabídek, překlad HR žargonu a opravy parserů.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ScoutColors.InkMuted
+                )
+            }
 
-            Text("Nativní AICore (ML Kit): " + aiCoreStatus.labelCz, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Nainstalovaný model: " + installedModel.variant.displayName +
-                    (if (installedModel.diskSizeBytes > 0L) " (" + DataUsageInterceptor.formatBytes(installedModel.diskSizeBytes) + ")" else ""),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "Runtime / režim: " + installedModel.backendLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = ScoutColors.InkMuted
-            )
-
-            Spacer(Modifier.height(10.dp))
+            // Live active engine & usage summary
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (activeEngine.isModel) AiBadgeColors.Bg else ScoutColors.PaperBg,
-                border = BorderStroke(1.dp, if (activeEngine.isModel) AiBadgeColors.Border else ScoutColors.CardBorder),
+                color = if (activeResolution.ready) AiBadgeColors.Bg else ScoutColors.PaperBg,
+                border = BorderStroke(1.dp, if (activeResolution.ready) AiBadgeColors.Border else ScoutColors.CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        "Zpracování nabídek: " + AiProvenance.activeEngineLabel(activeEngine),
+                        "Aktivní zpracování: " + AiProvenance.activeEngineLabel(activeResolution.engine, activeResolution.modelId),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (activeEngine.isModel) AiBadgeColors.Ink else ScoutColors.ForestDark
+                        color = if (activeResolution.ready) AiBadgeColors.Ink else ScoutColors.ForestDark
                     )
-                    if (!activeEngine.isModel && installedModel.variant != GemmaModelVariant.NONE) {
-                        Text(
-                            "Model je stažený, ale tato verze aplikace ho při kontrole zatím nespouští.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ScoutColors.InkMuted
-                        )
-                    }
+                    Text(
+                        activeResolution.statusNoteCz,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoutColors.InkMuted
+                    )
                     if (aiUsage.assistedJobs > 0) {
                         Text(
                             "✦ AI pomohla u " + aiUsage.assistedJobs + " uložených nabídek (" + aiUsage.models.joinToString(", ") + ")",
@@ -443,14 +500,67 @@ fun GemmaAiAssistantCard(
                 }
             }
 
+            // Active AI engine selector
+            Text("Aktivní AI engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AiProviderType.entries.forEach { providerType ->
+                    val selected = appSettings.aiProviderType == providerType
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onUpdateSettings { it.copy(aiProviderType = providerType) } },
+                        label = { Text(providerType.labelCz, style = MaterialTheme.typography.labelMedium) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ScoutColors.ForestLight,
+                            selectedLabelColor = ScoutColors.ForestDark
+                        )
+                    )
+                }
+            }
+
+            // Per-check AI call budget
+            Text("Limit AI dotazů na jednu kontrolu", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AppSettings.ALLOWED_AI_CALL_BUDGETS.forEach { budget ->
+                    FilterChip(
+                        selected = appSettings.aiMaxCallsPerCheck == budget,
+                        onClick = { onUpdateSettings { it.copy(aiMaxCallsPerCheck = budget) } },
+                        label = { Text(budget.toString() + " dotazů") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ScoutColors.ForestLight,
+                            selectedLabelColor = ScoutColors.ForestDark
+                        )
+                    )
+                }
+            }
+
+            HorizontalDivider(color = ScoutColors.CardBorder)
+
+            // Local models section (Gemma 4 / AICore)
+            Text("Lokální modely (100 % v zařízení)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Nativní AICore (ML Kit): " + aiCoreStatus.labelCz, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Nainstalovaný model: " + installedModelLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Runtime: " + if (installedModel.variant != GemmaModelVariant.NONE) "LiteRT-LM (připraven k běhu)" else installedModel.backendLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoutColors.InkMuted
+            )
+
             if (downloadProgress.state == "RUNNING" || downloadProgress.state == "PAUSED") {
-                Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { downloadProgress.fraction },
                     modifier = Modifier.fillMaxWidth(),
                     color = ScoutColors.ForestPrimary
                 )
-                Spacer(Modifier.height(4.dp))
                 Text(
                     DataUsageInterceptor.formatBytes(downloadProgress.downloadedBytes) + " / " +
                         DataUsageInterceptor.formatBytes(downloadProgress.totalBytes) +
@@ -460,7 +570,6 @@ fun GemmaAiAssistantCard(
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -469,14 +578,50 @@ fun GemmaAiAssistantCard(
                     OutlinedButton(onClick = onPauseDownload) { Text("Pozastavit") }
                     OutlinedButton(onClick = onCancelDownload) { Text("Zrušit") }
                 } else {
-                    Button(
-                        onClick = { onStartDownload(GemmaModelVariant.E2B) },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
-                    ) {
-                        Text(if (installedModel.variant == GemmaModelVariant.E2B) "E2B nainstalován" else "Stáhnout E2B (2,58 GB)")
+                    val e2bInstalled = installedModel.variant == GemmaModelVariant.E2B
+                    val e4bInstalled = installedModel.variant == GemmaModelVariant.E4B
+                    if (e2bInstalled) {
+                        OutlinedButton(
+                            onClick = { },
+                            enabled = false,
+                            border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ScoutColors.ForestLight,
+                                disabledContainerColor = ScoutColors.ForestLight,
+                                disabledContentColor = ScoutColors.ForestDark
+                            )
+                        ) {
+                            Text("✓ E2B nainstalován", color = ScoutColors.ForestDark, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        Button(
+                            onClick = { onStartDownload(GemmaModelVariant.E2B) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ScoutColors.ForestPrimary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Stáhnout E2B (2,58 GB)", color = Color.White)
+                        }
                     }
-                    OutlinedButton(onClick = { onStartDownload(GemmaModelVariant.E4B) }) {
-                        Text("Stáhnout E4B (3,66 GB)", color = ScoutColors.ForestPrimary)
+
+                    if (e4bInstalled) {
+                        OutlinedButton(
+                            onClick = { },
+                            enabled = false,
+                            border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ScoutColors.ForestLight,
+                                disabledContainerColor = ScoutColors.ForestLight,
+                                disabledContentColor = ScoutColors.ForestDark
+                            )
+                        ) {
+                            Text("✓ E4B nainstalován", color = ScoutColors.ForestDark, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        OutlinedButton(onClick = { onStartDownload(GemmaModelVariant.E4B) }) {
+                            Text("Stáhnout E4B (3,66 GB)", color = ScoutColors.ForestPrimary)
+                        }
                     }
                 }
                 if (installedModel.variant != GemmaModelVariant.NONE || installedModel.partFileBytes > 0L) {
@@ -486,7 +631,6 @@ fun GemmaAiAssistantCard(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -508,6 +652,184 @@ fun GemmaAiAssistantCard(
                         checkedTrackColor = ScoutColors.ForestPrimary
                     )
                 )
+            }
+
+            HorizontalDivider(color = ScoutColors.CardBorder)
+
+            // Cloud AI BYOK section (Claude, Gemini, ChatGPT, Grok)
+            Text("Cloudové AI (vlastní API klíč)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Při použití cloudového AI se text inzerátu posílá na server zvoleného poskytovatele. Klíč je uložený šifrovaně v Android Keystore.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ScoutColors.InkMuted
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CloudAiProvider.entries.forEach { provider ->
+                    val configured = maskedCloudApiKeys.containsKey(provider)
+                    val label = if (configured) "✓ " + provider.displayName else provider.displayName
+                    FilterChip(
+                        selected = selectedCloudTab == provider,
+                        onClick = { selectedCloudTab = provider },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ScoutColors.ForestLight,
+                            selectedLabelColor = ScoutColors.ForestDark
+                        )
+                    )
+                }
+            }
+
+            val p = selectedCloudTab
+            val savedMask = maskedCloudApiKeys[p]
+            val currentModel = when (p) {
+                CloudAiProvider.CLAUDE -> appSettings.claudeModel
+                CloudAiProvider.GEMINI -> appSettings.geminiModel
+                CloudAiProvider.OPENAI -> appSettings.openaiModel
+                CloudAiProvider.GROK -> appSettings.grokModel
+            }
+            val keyDraft = apiKeyInputs[p].orEmpty()
+            val customModelDraft = customModelInputs[p] ?: currentModel
+            val isTesting = cloudTestingProvider == p
+            val testResult = cloudTestResults[p]
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = ScoutColors.PaperBg,
+                border = BorderStroke(1.dp, ScoutColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        p.displayName + " (" + p.vendorName + ")",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        if (savedMask != null) "Uložený klíč: " + savedMask else "API klíč zatím není uložen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (savedMask != null) ScoutColors.ForestDark else ScoutColors.InkMuted
+                    )
+
+                    OutlinedTextField(
+                        value = keyDraft,
+                        onValueChange = { v -> apiKeyInputs = apiKeyInputs + (p to v) },
+                        label = { Text("API klíč (" + p.keyHint + ")") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Model", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        p.presetModels.forEach { preset ->
+                            FilterChip(
+                                selected = currentModel == preset,
+                                onClick = {
+                                    customModelInputs = customModelInputs + (p to preset)
+                                    onUpdateSettings { s ->
+                                        when (p) {
+                                            CloudAiProvider.CLAUDE -> s.copy(claudeModel = preset)
+                                            CloudAiProvider.GEMINI -> s.copy(geminiModel = preset)
+                                            CloudAiProvider.OPENAI -> s.copy(openaiModel = preset)
+                                            CloudAiProvider.GROK -> s.copy(grokModel = preset)
+                                        }
+                                    }
+                                },
+                                label = { Text(preset, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ScoutColors.ForestLight,
+                                    selectedLabelColor = ScoutColors.ForestDark
+                                )
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = customModelDraft,
+                        onValueChange = { v ->
+                            customModelInputs = customModelInputs + (p to v)
+                            val trimmed = v.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onUpdateSettings { s ->
+                                    when (p) {
+                                        CloudAiProvider.CLAUDE -> s.copy(claudeModel = trimmed)
+                                        CloudAiProvider.GEMINI -> s.copy(geminiModel = trimmed)
+                                        CloudAiProvider.OPENAI -> s.copy(openaiModel = trimmed)
+                                        CloudAiProvider.GROK -> s.copy(grokModel = trimmed)
+                                    }
+                                }
+                            }
+                        },
+                        label = { Text("Vlastní ID modelu (volitelné)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (keyDraft.isNotBlank()) {
+                                    onSaveCloudApiKey(p, keyDraft)
+                                    apiKeyInputs = apiKeyInputs - p
+                                }
+                            },
+                            enabled = keyDraft.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ScoutColors.ForestPrimary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Uložit klíč", color = Color.White)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                onTestCloudConnection(p, keyDraft.takeIf { it.isNotBlank() }, customModelDraft.trim())
+                            },
+                            enabled = !isTesting && (keyDraft.isNotBlank() || savedMask != null)
+                        ) {
+                            if (isTesting) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Testuji...")
+                            } else {
+                                Text("Otestovat připojení")
+                            }
+                        }
+
+                        if (savedMask != null) {
+                            OutlinedButton(onClick = { onDeleteCloudApiKey(p) }) {
+                                Text("Smazat klíč", color = Color(0xFFB3261E))
+                            }
+                        }
+                    }
+
+                    testResult?.let { tr ->
+                        when (tr) {
+                            is ConnectionTestResult.Connected -> Text(
+                                "✓ " + tr.messageCz,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ScoutColors.ForestDark,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            is ConnectionTestResult.Failed -> Text(
+                                "✗ " + tr.messageCz,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB3261E)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -753,4 +1075,3 @@ fun RuleChipListEditor(
 }
 
 
-private fun activeEngineForPreview(): AiEngine = ResilientParsingPipeline.DEFAULT_LLM_FALLBACK.engine

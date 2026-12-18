@@ -4,9 +4,9 @@ Android aplikace, která pravidelně prochází pracovní portály, vyřadí nab
 
 Projekt vznikl pro konkrétní hledání (administrativa a finance v Brně a Jihomoravském kraji), od verze 0.2 je ale nastavení obecné: každý si může založit vlastní profily hledání s libovolnou lokalitou, oborem a dalšími kritérii.
 
-Aktuální verze: **0.3** (`versionCode = 3`).
+Aktuální verze: **0.4** (`versionCode = 4`).
 
-## Co aplikace umí (v0.3)
+## Co aplikace umí (v0.4)
 
 - **Průvodce nastavením** v 8 krocích: *Profil a začátek → Lokalita – kraje a města → Bydliště a dojezd → Home office a kombinace → Obor / typ pozice → Úvazek a jazyk inzerátu → Další kritéria → Shrnutí a uložení*. Při prvním spuštění se otevře sám, později ho lze spustit znovu. Každé dokončení průvodce založí nový profil a existující profily nepřepíše. Na začátku lze vyjít z volitelné šablony (původní nastavení pro Brno, finance na dálku, nebo prázdné hledání).
 - **Uložené typy hledání**: více nezávislých profilů, mezi kterými se přepíná na záložce *Nabídky*. Ve *Nastavení* jde profil přepnout, upravit průvodcem, přejmenovat, duplikovat nebo smazat. Úprava filtrů se týká jen aktivního profilu.
@@ -90,7 +90,7 @@ cd job-scout-android
 
 APK vznikne v `app/build/outputs/apk/debug/app-debug.apk`. Samotné testy spustíte příkazem `./gradlew testDebugUnitTest`.
 
-Unit testy běží na JVM; test obrazovky *Nabídky* používá Robolectric s nativním vykreslováním. Ve verzi 0.3 prochází 82 unit testů v 16 testovacích třídách (včetně regresní sady `SearchRelevanceRegressionTest` a screenshot testu `NabidkyScreenshotTest`).
+Unit testy běží na JVM; test obrazovky *Nabídky* používá Robolectric s nativním vykreslováním. Ve verzi 0.4 prochází 103 unit testů ve 20 testovacích třídách (včetně sad `CloudAiClientTest`, `SecureApiKeyStoreTest`, `AiInferenceRouterTest`, regresní sady `SearchRelevanceRegressionTest` a screenshot testu `NabidkyScreenshotTest`).
 
 ## Struktura projektu
 
@@ -108,11 +108,25 @@ app/src/main/assets/leaflet/  Leaflet 1.9.4 a stránka mapy pro výběr okruhu
 app/src/test/java/cz/jobscout/app/  unit testy
 ```
 
-Použité knihovny: Kotlin, Jetpack Compose (Material 3), Room, WorkManager, OkHttp, Jsoup, NanoHTTPD, kotlinx-coroutines; v testech JUnit 4 a Robolectric.
+Použité knihovny: Kotlin 2.1, Jetpack Compose (Material 3), Room, WorkManager, OkHttp, Jsoup, NanoHTTPD, Gson, kotlinx-coroutines, LiteRT-LM (`litertlm-android:0.8.0`), ML Kit GenAI Prompt (`genai-prompt:1.0.0`); v testech JUnit 4 a Robolectric.
 
 Data: Room databáze (`job_listings`, `portal_states`, `app_kv`). Profily hledání a nastavení se ukládají jako serializované hodnoty v `app_kv`. Nastavení z verze 0.1 se při aktualizaci převede do jednoho profilu.
 
-## Plán pro verzi 0.3
+## Novinky ve verzi 0.4
+
+- **Plnohodnotný provoz s AI i bez AI**: bez staženého modelu a bez cloudového klíče běží celá aplikace (průvodce, uložená hledání, stahování a parsování, hodnocení, překladač HR žargonu i samoopravy parserů) deterministicky na pravidlech. Chybějící AI model nikdy nezpůsobí chybu ani pozastavení zdroje.
+- **Lokální AI inference (Gemma 4 + AICore)**: stažený model Gemma 4 E2B/E4B (`.litertlm`) se spouští přímo v zařízení přes **LiteRT-LM** (`com.google.ai.edge.litertlm:litertlm-android:0.8.0`, Apache-2.0) a systémový **AICore** přes ML Kit GenAI Prompt (`com.google.mlkit:genai-prompt:1.0.0`). Již stažený model z v0.3 funguje bez nového stahování.
+- **Cloudové AI (vlastní API klíč / BYOK)**: volitelné propojení s **Claude (Anthropic)**, **Gemini (Google)**, **ChatGPT (OpenAI)** a **Grok (xAI)**. API klíče se ukládají šifrovaně v **Android Keystore (AES-256-GCM)**, v UI jsou maskované, u každého poskytovatele je výběr modelu, test připojení a smazání klíče. Přenesená data se počítají v sekci *Spotřeba dat*.
+- **Jednotný router a rozpočet dotazů**: volba aktivního enginu (*Automaticky*, *Gemma 4*, *AICore*, *Claude*, *Gemini*, *ChatGPT*, *Grok*, *Vypnuto*) a limit AI dotazů na jednu kontrolu (5 / 10 / 25).
+- **Všech 5 AI hooků s poctivou indikací původu**:
+  1. záložní Tier-3 parsování při změně HTML struktury;
+  2. sémantická kalibrace hodnocení shody a české zdůvodnění *„Proč je relevantní“*;
+  3. shrnutí inzerátu a překladač HR žargonu v detailu nabídky;
+  4. tvorba kompletních filtrů (včetně pravidel Musí platit / Výhoda / Vyloučit) z českého popisu v průvodci i editoru hledání;
+  5. návrh opravy CSS selektorů při rozbití portálu.
+  Kdykoli AI není aktivní nebo selže, běží pravidla a štítek AI modelu se nezobrazí.
+
+## Historie: co přinesla verze 0.3
 
 - odolnější parsery a testy pro všech 9 portálů (prázdné výsledky, poškozené HTML, stránky s 429/503, CAPTCHA nebo přihlášením, změny rozložení);
 - obecnější pravidla v profilu: musí platit / výhoda / vyloučit, a portály popsané v JSON konfiguraci místo pevného kódu;

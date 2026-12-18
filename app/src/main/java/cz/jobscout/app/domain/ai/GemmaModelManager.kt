@@ -71,18 +71,8 @@ data class ModelDownloadProgress(
 object AiCoreAvailabilityChecker {
     suspend fun checkStatus(): AiCoreStatus = withContext(Dispatchers.IO) {
         try {
-            val genClass = Class.forName("com.google.mlkit.genai.prompt.Generation")
-            val getClient = genClass.getMethod("getClient")
-            val client = getClient.invoke(null) ?: return@withContext AiCoreStatus.UNAVAILABLE
-            val checkMethod = client.javaClass.methods.firstOrNull {
-                it.name == "checkStatus" && it.parameterCount == 0
-            } ?: return@withContext AiCoreStatus.UNAVAILABLE
-            val raw = checkMethod.invoke(client)
-            val code = when (raw) {
-                is Number -> raw.toInt()
-                else -> -1
-            }
-            when (code) {
+            val client = com.google.mlkit.genai.prompt.Generation.getClient()
+            when (client.checkStatus()) {
                 3 -> AiCoreStatus.AVAILABLE
                 2 -> AiCoreStatus.DOWNLOADING
                 1 -> AiCoreStatus.DOWNLOADABLE

@@ -5,7 +5,7 @@ import cz.jobscout.app.data.model.PortalId
 enum class ParseTier(val labelCz: String) {
     TIER1_STRUCTURED("Strukturovaná data (API / JSON-LD / sitemap)"),
     TIER2_CSS("CSS selektory"),
-    TIER3_LLM("Lokální AI (Gemma 4)"),
+    TIER3_LLM("AI parser (Gemma / Cloud)"),
     NONE("Nevyhodnoceno")
 }
 
@@ -28,7 +28,7 @@ enum class ParseFailureReason(
     TIER3_MODEL_NOT_INSTALLED("Chybí lokální AI model", "Záložní AI parser (Gemma 4) zatím není stažený.", false);
 
     val isFailure: Boolean
-        get() = this != NONE && this != EMPTY_RESULTS
+        get() = this != NONE && this != EMPTY_RESULTS && this != TIER3_MODEL_NOT_INSTALLED
 }
 
 data class SelectorRuleSet(

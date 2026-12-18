@@ -7,14 +7,26 @@ import cz.jobscout.app.data.db.JobListingEntity
  * Which backend actually executed a processing step. Only [isModel] engines may ever
  * mark a job as AI-assisted; [RULES] is the deterministic fallback and never produces a badge.
  */
-enum class AiEngine(val shortLabel: String, val runtimeLabel: String, val isModel: Boolean) {
-    GEMMA_E2B("Gemma 4 E2B", "LiteRT-LM", true),
-    GEMMA_E4B("Gemma 4 E4B", "LiteRT-LM", true),
-    AICORE("AICore", "Gemini Nano", true),
-    RULES("Pravidla", "", false);
+enum class AiEngine(
+    val shortLabel: String,
+    val runtimeLabel: String,
+    val isModel: Boolean,
+    val isCloud: Boolean = false
+) {
+    GEMMA_E2B("Gemma 4 E2B", "LiteRT-LM", true, false),
+    GEMMA_E4B("Gemma 4 E4B", "LiteRT-LM", true, false),
+    AICORE("AICore", "Gemini Nano", true, false),
+    CLAUDE("Claude", "Anthropic", true, true),
+    GEMINI("Gemini", "Google AI", true, true),
+    OPENAI("ChatGPT", "OpenAI", true, true),
+    GROK("Grok", "xAI", true, true),
+    RULES("Pravidla", "", false, false);
 
     companion object {
-        fun fromLabel(label: String): AiEngine? = entries.firstOrNull { it.shortLabel == label.trim() }
+        fun fromLabel(label: String): AiEngine? {
+            val cleaned = label.trim()
+            return entries.firstOrNull { it.shortLabel == cleaned }
+        }
     }
 }
 
@@ -90,9 +102,15 @@ object AiProvenance {
     }
 
     /** Line shown above every AI-assistant output. */
-    fun outputProvenanceLine(engine: AiEngine): String = when (engine) {
-        AiEngine.GEMMA_E2B, AiEngine.GEMMA_E4B -> "✦ Zpracováno lokálním modelem: " + engine.shortLabel + " (" + engine.runtimeLabel + ")"
-        AiEngine.AICORE -> "✦ Zpracováno přes systémový AICore (Gemini Nano)"
+    fun outputProvenanceLine(engine: AiEngine, modelDetail: String = ""): String = when (engine) {
+        AiEngine.GEMMA_E2B, AiEngine.GEMMA_E4B ->
+            "✦ Zpracováno lokálním modelem: " + engine.shortLabel + " (" + engine.runtimeLabel + ")"
+        AiEngine.AICORE ->
+            "✦ Zpracováno přes systémový AICore (Gemini Nano)"
+        AiEngine.CLAUDE, AiEngine.GEMINI, AiEngine.OPENAI, AiEngine.GROK -> {
+            val suffix = modelDetail.ifBlank { engine.runtimeLabel }
+            "✦ Zpracováno cloudovým modelem: " + engine.shortLabel + " (" + suffix + ")"
+        }
         AiEngine.RULES -> "Pravidlové zpracování (bez AI modelu)"
     }
 
@@ -103,7 +121,12 @@ object AiProvenance {
         val realModels = models.filter { AiEngine.fromLabel(it)?.isModel == true }.distinct()
         if (realModels.isEmpty() || assistedJobs <= 0) return "zpracováno pravidly (bez AI modelu)"
         val what = contributions.distinct().sortedBy { it.ordinal }.joinToString("/") { it.labelCz.lowercase() }
-        return realModels.joinToString(", ") + " pomohl" + (if (realModels.size > 1) "y" else "a") +
+        val verb = when {
+            realModels.size > 1 -> "pomohly"
+            realModels.first().startsWith("Gemma") -> "pomohla"
+            else -> "pomohl"
+        }
+        return realModels.joinToString(", ") + " " + verb +
             " u " + czechJobsCount(assistedJobs) + (if (what.isNotBlank()) " ($what)" else "")
     }
 
@@ -114,9 +137,11 @@ object AiProvenance {
         return AiUsageSummary(valid.size, counts, valid.flatMap { parseModels(it.aiModelUsed) }.distinct())
     }
 
-    fun activeEngineLabel(engine: AiEngine): String =
-        if (engine.isModel) engine.shortLabel + (if (engine.runtimeLabel.isNotBlank()) " (" + engine.runtimeLabel + ")" else "")
-        else "Jen pravidla (AI neaktivní)"
+    fun activeEngineLabel(engine: AiEngine, modelDetail: String = ""): String {
+        if (!engine.isModel) return "Jen pravidla (AI neaktivní)"
+        val detail = modelDetail.ifBlank { engine.runtimeLabel }
+        return engine.shortLabel + (if (detail.isNotBlank()) " ($detail)" else "")
+    }
 
     fun parserFixOrigin(generatedBy: String): String {
         val engine = AiEngine.fromLabel(generatedBy)

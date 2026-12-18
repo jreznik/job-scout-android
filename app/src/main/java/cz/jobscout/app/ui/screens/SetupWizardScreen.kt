@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.FilterPreset
 import cz.jobscout.app.data.model.SearchProfile
+import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.ui.theme.ScoutColors
 
 /** Pure wizard state (unit-testable without Android). */
@@ -94,7 +95,8 @@ fun SetupWizardScreen(
     initial: WizardState,
     canSkip: Boolean,
     onFinish: (editingProfileId: String?, name: String, config: FilterConfig) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onParseNaturalLanguageProfile: (suspend (String) -> NaturalLanguageProfilePreview)? = null
 ) {
     var step by rememberSaveable { mutableIntStateOf(initial.step) }
     var name by rememberSaveable { mutableStateOf(initial.name) }
@@ -116,6 +118,21 @@ fun SetupWizardScreen(
     }
 
     val onChange: ((FilterConfig) -> FilterConfig) -> Unit = { t -> configRaw = t(config).serialize() }
+    var showNlDialog by remember { mutableStateOf(false) }
+
+    if (showNlDialog) {
+        NaturalLanguageProfileDialog(
+            onDismiss = { showNlDialog = false },
+            onSaveProfile = { suggestedName, parsedConfig ->
+                name = suggestedName
+                presetId = FilterPreset.entries.last().id
+                configRaw = parsedConfig.serialize()
+                showNlDialog = false
+            },
+            confirmLabel = "Použít v průvodci",
+            onParsePrompt = onParseNaturalLanguageProfile
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(ScoutColors.PaperBg)) {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -172,7 +189,14 @@ fun SetupWizardScreen(
                                 Text("Upravujete existující profil. Ostatní profily zůstanou beze změny.", style = MaterialTheme.typography.bodyMedium)
                                 summaryRowsOf(config)
                             } else {
-                                EditorLabel("Jak začít?", "Šablona je jen volitelný začátek — vše lze dále libovolně upravit.")
+                                OutlinedButton(
+                                    onClick = { showNlDialog = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("✦ Popiš hledání vlastními slovy (AI / pravidla)", color = ScoutColors.ForestPrimary)
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                EditorLabel("Nebo vyberte šablonu", "Šablona je jen volitelný začátek — vše lze dále libovolně upravit.")
                                 FilterPreset.entries.forEach { p ->
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,

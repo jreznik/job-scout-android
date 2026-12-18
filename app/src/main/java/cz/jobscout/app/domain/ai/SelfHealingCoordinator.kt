@@ -17,7 +17,8 @@ data class DryRunValidationResult(
 )
 
 class SelfHealingCoordinator(
-    private val fixDao: PendingParserFixDao
+    private val fixDao: PendingParserFixDao,
+    private val aiRouter: AiInferenceRouter? = null
 ) {
     companion object {
         private val NAV_GARBAGE_TERMS = setOf(
@@ -136,10 +137,31 @@ class SelfHealingCoordinator(
         html: String,
         currentVersion: Int = 1
     ): PendingParserFixEntity? {
-        HtmlSkeletonBuilder.build(html, maxChars = 6_000)
-        val candidate = proposeCandidateRules(html, currentVersion) ?: return null
+        val skeleton = HtmlSkeletonBuilder.build(html, maxChars = 6_000)
         val portal = PortalId.fromId(sourceId) ?: PortalId.JOBS_CZ
-        val dryRun = dryRunValidate(html, baseUrl, candidate, portal)
+
+        var candidate: SelectorRuleSet? = null
+        var dryRun: DryRunValidationResult? = null
+        var generatedByLabel = ""
+
+        if (aiRouter != null) {
+            val aiProposal = AiTaskExecutors.suggestSelectorRules(skeleton, currentVersion, aiRouter)
+            if (aiProposal != null) {
+                val (aiRules, aiEngine) = aiProposal
+                val aiDryRun = dryRunValidate(html, baseUrl, aiRules, portal)
+                if (aiDryRun.valid && aiDryRun.sampleCount > 0) {
+                    candidate = aiRules
+                    dryRun = aiDryRun
+                    generatedByLabel = aiEngine.shortLabel
+                }
+            }
+        }
+
+        if (candidate == null || dryRun == null) {
+            candidate = proposeCandidateRules(html, currentVersion) ?: return null
+            dryRun = dryRunValidate(html, baseUrl, candidate, portal)
+            generatedByLabel = "" // structural heuristic, no model involved
+        }
 
         val entity = PendingParserFixEntity(
             id = "fix_" + UUID.randomUUID().toString().take(8),
@@ -152,7 +174,7 @@ class SelfHealingCoordinator(
             dryRunNotes = dryRun.notes,
             createdAt = System.currentTimeMillis(),
             status = "PENDING",
-            generatedBy = "" // structural heuristic, no model involved
+            generatedBy = generatedByLabel
         )
         fixDao.upsert(entity)
         return entity

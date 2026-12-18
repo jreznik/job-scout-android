@@ -146,16 +146,16 @@ class ResilientParsingPipeline(
             )
         }
 
-        // --- TIER 3: Bounded on-device Gemma 4 fallback ---
+        // --- TIER 3: Bounded AI fallback (Gemma 4 / AICore / Cloud) ---
         val skeleton = HtmlSkeletonBuilder.build(request.rawBody, skeletonMaxChars)
         if (!llmFallback.isModelReady()) {
             return ParseResult(
                 sourceId = request.sourceId,
                 listings = emptyList(),
-                tierUsed = ParseTier.TIER3_LLM,
-                failureReason = ParseFailureReason.TIER3_MODEL_NOT_INSTALLED,
+                tierUsed = ParseTier.TIER2_CSS,
+                failureReason = ParseFailureReason.LAYOUT_DRIFT,
                 httpStatus = request.httpStatus,
-                diagnostics = "Layout drift detected (skeleton=${skeleton.length} chars); Tier 3 model not installed",
+                diagnostics = "Layout drift detected (skeleton=${skeleton.length} chars); deterministic rules only",
                 durationMs = System.currentTimeMillis() - start
             )
         }

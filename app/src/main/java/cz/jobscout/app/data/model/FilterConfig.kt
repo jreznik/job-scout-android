@@ -1,5 +1,8 @@
 package cz.jobscout.app.data.model
 
+import cz.jobscout.app.domain.ai.cloud.AiProviderType
+import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
+
 /**
  * Editable filter configuration of ONE saved search profile.
  * Everything is generic and freely selectable (regions, cities, radius, home-office modes,
@@ -323,6 +326,12 @@ data class AppSettings(
     val requireChargingForAi: Boolean = false,
     val allowModelDownloadOnMobile: Boolean = false,
     val selectedGemmaVariant: GemmaModelVariant = GemmaModelVariant.NONE,
+    val aiProviderType: AiProviderType = AiProviderType.AUTO,
+    val claudeModel: String = CloudAiProvider.CLAUDE.defaultModel,
+    val geminiModel: String = CloudAiProvider.GEMINI.defaultModel,
+    val openaiModel: String = CloudAiProvider.OPENAI.defaultModel,
+    val grokModel: String = CloudAiProvider.GROK.defaultModel,
+    val aiMaxCallsPerCheck: Int = 10,
     val wifiServerEnabled: Boolean = false,
     val wifiServerPort: Int = 8080,
     val sourceCooldownOption: SourceCooldownOption = SourceCooldownOption.HOURS_24,
@@ -348,6 +357,12 @@ data class AppSettings(
         "requireChargingForAi=$requireChargingForAi",
         "allowModelDownloadOnMobile=$allowModelDownloadOnMobile",
         "selectedGemmaVariant=${selectedGemmaVariant.id}",
+        "aiProviderType=${aiProviderType.id}",
+        "claudeModel=${claudeModel.replace("\n", " ").trim()}",
+        "geminiModel=${geminiModel.replace("\n", " ").trim()}",
+        "openaiModel=${openaiModel.replace("\n", " ").trim()}",
+        "grokModel=${grokModel.replace("\n", " ").trim()}",
+        "aiMaxCallsPerCheck=$aiMaxCallsPerCheck",
         "wifiServerEnabled=$wifiServerEnabled",
         "wifiServerPort=$wifiServerPort",
         "sourceCooldownOption=${sourceCooldownOption.id}",
@@ -358,6 +373,7 @@ data class AppSettings(
 
     companion object {
         val ALLOWED_INTERVALS = listOf(2, 4, 6, 12, 24)
+        val ALLOWED_AI_CALL_BUDGETS = listOf(5, 10, 25)
 
         fun defaults(): AppSettings = AppSettings()
 
@@ -389,6 +405,14 @@ data class AppSettings(
                 requireChargingForAi = map["requireChargingForAi"]?.toBooleanStrictOrNull() ?: d.requireChargingForAi,
                 allowModelDownloadOnMobile = map["allowModelDownloadOnMobile"]?.toBooleanStrictOrNull() ?: d.allowModelDownloadOnMobile,
                 selectedGemmaVariant = GemmaModelVariant.fromId(map["selectedGemmaVariant"]),
+                aiProviderType = AiProviderType.fromId(map["aiProviderType"]),
+                claudeModel = map["claudeModel"]?.trim()?.takeIf { it.isNotBlank() } ?: d.claudeModel,
+                geminiModel = map["geminiModel"]?.trim()?.takeIf { it.isNotBlank() } ?: d.geminiModel,
+                openaiModel = map["openaiModel"]?.trim()?.takeIf { it.isNotBlank() } ?: d.openaiModel,
+                grokModel = map["grokModel"]?.trim()?.takeIf { it.isNotBlank() } ?: d.grokModel,
+                aiMaxCallsPerCheck = (map["aiMaxCallsPerCheck"]?.toIntOrNull() ?: d.aiMaxCallsPerCheck).let {
+                    if (it in ALLOWED_AI_CALL_BUDGETS) it else d.aiMaxCallsPerCheck
+                },
                 wifiServerEnabled = map["wifiServerEnabled"]?.toBooleanStrictOrNull() ?: d.wifiServerEnabled,
                 wifiServerPort = (map["wifiServerPort"]?.toIntOrNull() ?: d.wifiServerPort).coerceIn(1024, 65535),
                 sourceCooldownOption = SourceCooldownOption.fromId(map["sourceCooldownOption"]),

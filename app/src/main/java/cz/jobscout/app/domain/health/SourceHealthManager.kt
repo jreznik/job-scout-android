@@ -117,7 +117,6 @@ object SourceHealthManager {
         val nextTotalFailures = (existing?.totalFailures ?: 0) + 1
 
         val shouldPause = reason.isHardBlock ||
-            reason == ParseFailureReason.TIER3_MODEL_NOT_INSTALLED ||
             nextConsecutive >= TRANSIENT_FAILURES_TO_PAUSE
 
         val nextState = if (shouldPause) SourceHealthState.PAUSED_COOLDOWN else SourceHealthState.DEGRADED

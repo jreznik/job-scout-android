@@ -15,11 +15,15 @@ import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiCoreAvailabilityChecker
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.AiUsageSummary
-import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
+import cz.jobscout.app.domain.ai.HrJargonReport
+import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
+import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
+import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.ai.InstalledModelInfo
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
@@ -75,8 +79,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .map { AiProvenance.summarize(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiUsageSummary.EMPTY)
 
-    /** Engine that really runs during checks (the Tier-3 backend wired into the fetchers). */
-    val activeAiEngine: AiEngine = ResilientParsingPipeline.DEFAULT_LLM_FALLBACK.engine
+    private val _activeAiResolution = MutableStateFlow(
+        ActiveEngineResolution(AiEngine.RULES, "", false, "Načítám stav AI...")
+    )
+    val activeAiResolution: StateFlow<ActiveEngineResolution> = _activeAiResolution.asStateFlow()
+
+    private val _maskedCloudApiKeys = MutableStateFlow(repo.getMaskedCloudApiKeys())
+    val maskedCloudApiKeys: StateFlow<Map<CloudAiProvider, String>> = _maskedCloudApiKeys.asStateFlow()
+
+    private val _cloudTestingProvider = MutableStateFlow<CloudAiProvider?>(null)
+    val cloudTestingProvider: StateFlow<CloudAiProvider?> = _cloudTestingProvider.asStateFlow()
+
+    private val _cloudTestResults = MutableStateFlow<Map<CloudAiProvider, ConnectionTestResult>>(emptyMap())
+    val cloudTestResults: StateFlow<Map<CloudAiProvider, ConnectionTestResult>> = _cloudTestResults.asStateFlow()
 
     val directCompaniesPack: DirectCompaniesPack? by lazy { repo.getDirectCompaniesPack() }
 
@@ -123,6 +138,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _aiCoreStatus.value = AiCoreAvailabilityChecker.checkStatus()
             _installedModel.value = repo.gemmaModelManager.inspectInstalled()
+            _maskedCloudApiKeys.value = repo.getMaskedCloudApiKeys()
+            refreshActiveAiEngine()
         }
     }
 
@@ -233,7 +250,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val updated = transform(repo.getAppSettings())
         repo.saveAppSettings(updated)
         WorkScheduler.applySettings(app, updated)
+        refreshActiveAiEngine(updated)
     }
+
+    fun refreshActiveAiEngine(settings: AppSettings? = null) = viewModelScope.launch {
+        _installedModel.value = repo.gemmaModelManager.inspectInstalled()
+        _activeAiResolution.value = repo.resolveActiveAiEngine(settings)
+    }
+
+    fun saveCloudApiKey(provider: CloudAiProvider, rawKey: String) = viewModelScope.launch {
+        repo.saveCloudApiKey(provider, rawKey)
+        _maskedCloudApiKeys.value = repo.getMaskedCloudApiKeys()
+        _cloudTestResults.value = _cloudTestResults.value - provider
+        refreshActiveAiEngine()
+        _statusBanner.value = "API klíč pro " + provider.displayName + " byl šifrovaně uložen."
+    }
+
+    fun deleteCloudApiKey(provider: CloudAiProvider) = viewModelScope.launch {
+        repo.deleteCloudApiKey(provider)
+        _maskedCloudApiKeys.value = repo.getMaskedCloudApiKeys()
+        _cloudTestResults.value = _cloudTestResults.value - provider
+        refreshActiveAiEngine()
+        _statusBanner.value = "API klíč pro " + provider.displayName + " byl smazán."
+    }
+
+    fun testCloudConnection(provider: CloudAiProvider, rawKeyOverride: String?, modelOverride: String?) = viewModelScope.launch {
+        _cloudTestingProvider.value = provider
+        try {
+            val result = repo.testCloudConnection(provider, rawKeyOverride, modelOverride)
+            _cloudTestResults.value = _cloudTestResults.value + (provider to result)
+        } finally {
+            if (_cloudTestingProvider.value == provider) {
+                _cloudTestingProvider.value = null
+            }
+        }
+    }
+
+    suspend fun parseNaturalLanguageProfile(prompt: String): NaturalLanguageProfilePreview =
+        repo.parseNaturalLanguageProfile(prompt)
+
+    suspend fun explainJobAndHrJargon(job: JobListingEntity): HrJargonReport =
+        repo.explainJobAndHrJargon(job)
 
     fun clearDataUsage() = viewModelScope.launch {
         repo.clearDataUsage()
@@ -271,7 +328,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val settings = repo.getAppSettings()
         repo.saveAppSettings(settings.copy(selectedGemmaVariant = GemmaModelVariant.NONE))
         _installedModel.value = repo.gemmaModelManager.inspectInstalled()
-        _statusBanner.value = "Lokální AI model byl smazán — aplikace běží v režimu pravidel."
+        refreshActiveAiEngine()
+        _statusBanner.value = "Lokální AI model byl smazán."
     }
 
     fun approveParserFix(fixId: String) = viewModelScope.launch {

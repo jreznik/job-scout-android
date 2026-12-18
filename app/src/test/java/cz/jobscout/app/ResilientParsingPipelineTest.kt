@@ -166,13 +166,13 @@ class ResilientParsingPipelineTest {
         assertTrue(skeleton.contains("Finanční specialista"))
         assertTrue(skeleton.length <= 600)
 
-        // 2. Without installed model -> TIER3_MODEL_NOT_INSTALLED cleanly
+        // 2. Without installed model -> reports LAYOUT_DRIFT (never blames missing AI)
         val noModelPipeline = ResilientParsingPipeline()
         val resNoModel = noModelPipeline.execute(
             PipelineRequest("prace_cz", PortalId.PRACE_CZ, "https://www.prace.cz/nabidky/", driftedHtml)
         )
-        assertEquals(ParseTier.TIER3_LLM, resNoModel.tierUsed)
-        assertEquals(ParseFailureReason.TIER3_MODEL_NOT_INSTALLED, resNoModel.failureReason)
+        assertEquals(ParseTier.TIER2_CSS, resNoModel.tierUsed)
+        assertEquals(ParseFailureReason.LAYOUT_DRIFT, resNoModel.failureReason)
 
         // 3. With a ready LLM fallback -> TIER3_LLM succeeds
         val fakeLlm = object : LlmExtractionFallback {

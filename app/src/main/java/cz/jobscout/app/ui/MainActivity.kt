@@ -70,6 +70,10 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val dataUsageEntries by vm.dataUsageEntries.collectAsStateWithLifecycle()
     val pendingParserFixes by vm.pendingParserFixes.collectAsStateWithLifecycle()
     val aiUsageSummary by vm.aiUsageSummary.collectAsStateWithLifecycle()
+    val activeAiResolution by vm.activeAiResolution.collectAsStateWithLifecycle()
+    val maskedCloudApiKeys by vm.maskedCloudApiKeys.collectAsStateWithLifecycle()
+    val cloudTestingProvider by vm.cloudTestingProvider.collectAsStateWithLifecycle()
+    val cloudTestResults by vm.cloudTestResults.collectAsStateWithLifecycle()
     val aiCoreStatus by vm.aiCoreStatus.collectAsStateWithLifecycle()
     val installedModel by vm.installedModel.collectAsStateWithLifecycle()
     val modelDownloadProgress by vm.modelDownloadProgress.collectAsStateWithLifecycle()
@@ -122,7 +126,8 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                 if (firstRun) vm.skipWizard()
                 wizard = null
                 wizardDismissedThisSession = true
-            }
+            },
+            onParseNaturalLanguageProfile = vm::parseNaturalLanguageProfile
         )
         return
     }
@@ -131,7 +136,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val showAbout = manualAboutOpen || (!appSettings.hasShownAboutOnFirstLaunch && !firstLaunchAboutDismissed)
     if (showAbout) {
         AboutDialog(
-            versionName = "0.3",
+            versionName = "0.4",
             onDismiss = {
                 manualAboutOpen = false
                 firstLaunchAboutDismissed = true
@@ -196,7 +201,10 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onRetrySource = vm::retrySource,
                     onDisableSource = vm::disableSource,
                     sortOption = sortOption,
-                    onSelectSort = vm::setSortOption
+                    onSelectSort = vm::setSortOption,
+                    activeAiResolution = activeAiResolution,
+                    onParseNaturalLanguageProfile = vm::parseNaturalLanguageProfile,
+                    onExplainJobWithAi = vm::explainJobAndHrJargon
                 )
                 1 -> FavoritesScreen(
                     favorites = favorites,
@@ -233,7 +241,13 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onDeleteModel = vm::deleteInstalledModel,
                     pendingParserFixes = pendingParserFixes,
                     aiUsageSummary = aiUsageSummary,
-                    activeAiEngine = vm.activeAiEngine,
+                    activeAiResolution = activeAiResolution,
+                    maskedCloudApiKeys = maskedCloudApiKeys,
+                    cloudTestingProvider = cloudTestingProvider,
+                    cloudTestResults = cloudTestResults,
+                    onSaveCloudApiKey = vm::saveCloudApiKey,
+                    onDeleteCloudApiKey = vm::deleteCloudApiKey,
+                    onTestCloudConnection = vm::testCloudConnection,
                     onApproveParserFix = vm::approveParserFix,
                     onRejectParserFix = vm::rejectParserFix,
                     backgroundHealth = vm.getBackgroundHealthStatus(appSettings),

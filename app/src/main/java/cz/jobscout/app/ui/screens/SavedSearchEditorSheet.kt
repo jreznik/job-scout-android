@@ -65,6 +65,7 @@ import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.data.model.SearchProfile
+import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.ui.theme.ScoutColors
 
@@ -338,7 +339,8 @@ fun SavedSearchEditorDialog(
     onTogglePortal: (String, Boolean) -> Unit,
     directCompaniesPack: DirectCompaniesPack?,
     onDismiss: () -> Unit,
-    onSave: (editId: String?, name: String, config: FilterConfig, backgroundCheckEnabled: Boolean) -> Unit
+    onSave: (editId: String?, name: String, config: FilterConfig, backgroundCheckEnabled: Boolean) -> Unit,
+    onParseNaturalLanguageProfile: (suspend (String) -> NaturalLanguageProfilePreview)? = null
 ) {
     val isNew = initialProfile == null
     var draftName by remember(initialProfile?.id) {
@@ -375,7 +377,8 @@ fun SavedSearchEditorDialog(
                 draftConfig = parsedConfig
                 showNlDialog = false
             },
-            confirmLabel = "Použít v editoru"
+            confirmLabel = "Použít v editoru",
+            onParsePrompt = onParseNaturalLanguageProfile
         )
     }
 

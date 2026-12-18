@@ -79,10 +79,10 @@ fun SourceErrorNoticeCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = if (problematicSources.size == 1) {
-                    "Zdroj dočasně nefunguje"
-                } else {
-                    "${problematicSources.size} zdroje dočasně nefungují"
+                text = when (problematicSources.size) {
+                    1 -> "1 zdroj dočasně nefunguje"
+                    2, 3, 4 -> "${problematicSources.size} zdroje dočasně nefungují"
+                    else -> "${problematicSources.size} zdrojů dočasně nefunguje"
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
