@@ -12,15 +12,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JobListingEntity::class,
         PortalStateEntity::class,
         SourceHealthEntity::class,
+        DataUsageEntity::class,
+        PendingParserFixEntity::class,
         SettingsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun jobListingDao(): JobListingDao
     abstract fun portalStateDao(): PortalStateDao
     abstract fun sourceHealthDao(): SourceHealthDao
+    abstract fun dataUsageDao(): DataUsageDao
+    abstract fun pendingParserFixDao(): PendingParserFixDao
     abstract fun settingsDao(): SettingsDao
 
     companion object {
@@ -54,6 +58,52 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE job_listings ADD COLUMN dedupGroupKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE job_listings ADD COLUMN mergedSourcesJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE job_listings ADD COLUMN isDirectEmployer INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE job_listings ADD COLUMN matchScore INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE job_listings ADD COLUMN scoreReasons TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE source_health ADD COLUMN etag TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE source_health ADD COLUMN lastModifiedHeader TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS data_usage (
+                        sourceId TEXT NOT NULL,
+                        sourceName TEXT NOT NULL,
+                        networkType TEXT NOT NULL,
+                        dayEpoch INTEGER NOT NULL,
+                        bytesReceived INTEGER NOT NULL DEFAULT 0,
+                        bytesSent INTEGER NOT NULL DEFAULT 0,
+                        requestCount INTEGER NOT NULL DEFAULT 0,
+                        notModified304Count INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(sourceId, networkType, dayEpoch)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pending_parser_fixes (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        sourceId TEXT NOT NULL,
+                        sourceName TEXT NOT NULL,
+                        proposedRulesJson TEXT NOT NULL,
+                        sampleListingsJson TEXT NOT NULL,
+                        sampleCount INTEGER NOT NULL,
+                        dryRunValid INTEGER NOT NULL,
+                        dryRunNotes TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'PENDING'
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -61,7 +111,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "jobscout.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

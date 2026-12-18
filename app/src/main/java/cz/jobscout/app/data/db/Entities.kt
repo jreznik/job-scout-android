@@ -23,7 +23,12 @@ data class JobListingEntity(
     val isRead: Boolean = false,
     val userNote: String = "",
     val fetchedAt: Long = System.currentTimeMillis(),
-    val publishedText: String = ""
+    val publishedText: String = "",
+    val dedupGroupKey: String = "",
+    val mergedSourcesJson: String = "[]",
+    val isDirectEmployer: Boolean = false,
+    val matchScore: Int = 0,
+    val scoreReasons: String = ""
 )
 
 @Entity(tableName = "portal_states")
@@ -58,7 +63,38 @@ data class SourceHealthEntity(
     val cooldownUntilAt: Long = 0L,
     val lastExtractedCount: Int = 0,
     val baselineMedianCount: Int = 0,
-    val lastTierUsed: String = "NONE"
+    val lastTierUsed: String = "NONE",
+    val etag: String = "",
+    val lastModifiedHeader: String = ""
+)
+
+@Entity(
+    tableName = "data_usage",
+    primaryKeys = ["sourceId", "networkType", "dayEpoch"]
+)
+data class DataUsageEntity(
+    val sourceId: String,
+    val sourceName: String,
+    val networkType: String, // "WIFI" or "MOBILE"
+    val dayEpoch: Long, // epoch day (UTC millis / 86_400_000L)
+    val bytesReceived: Long = 0L,
+    val bytesSent: Long = 0L,
+    val requestCount: Int = 0,
+    val notModified304Count: Int = 0
+)
+
+@Entity(tableName = "pending_parser_fixes")
+data class PendingParserFixEntity(
+    @PrimaryKey val id: String,
+    val sourceId: String,
+    val sourceName: String,
+    val proposedRulesJson: String,
+    val sampleListingsJson: String,
+    val sampleCount: Int,
+    val dryRunValid: Boolean,
+    val dryRunNotes: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val status: String = "PENDING" // PENDING, APPROVED, REJECTED
 )
 
 @Entity(tableName = "app_kv")

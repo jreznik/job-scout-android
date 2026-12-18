@@ -59,6 +59,11 @@ data class FilterConfig(
     val customPositiveKeywords: List<String> = emptyList(),
     val customNegativeKeywords: List<String> = emptyList(),
 
+    // --- Pravidla profilu: Musí platit / Výhoda / Vyloučit ---
+    val mustHaveKeywords: List<String> = emptyList(),
+    val niceToHaveKeywords: List<String> = emptyList(),
+    val dealBreakerKeywords: List<String> = emptyList(),
+
     // --- Přímé kariérní stránky firem (direct-companies-cz.json) ---
     val enabledDirectSectors: List<String> = emptyList(),
     val enabledDirectCompanies: List<String> = emptyList()
@@ -102,6 +107,9 @@ data class FilterConfig(
             "agencyBlacklist" to joinList(agencyBlacklist),
             "customPositiveKeywords" to joinList(customPositiveKeywords),
             "customNegativeKeywords" to joinList(customNegativeKeywords),
+            "mustHaveKeywords" to joinList(mustHaveKeywords),
+            "niceToHaveKeywords" to joinList(niceToHaveKeywords),
+            "dealBreakerKeywords" to joinList(dealBreakerKeywords),
             "enabledDirectSectors" to joinList(enabledDirectSectors),
             "enabledDirectCompanies" to joinList(enabledDirectCompanies),
             // legacy mirrors (v0.1 keys) so older readers / debugging stay meaningful
@@ -261,6 +269,9 @@ data class FilterConfig(
                 agencyBlacklist = l("agencyBlacklist") ?: d.agencyBlacklist,
                 customPositiveKeywords = l("customPositiveKeywords") ?: d.customPositiveKeywords,
                 customNegativeKeywords = l("customNegativeKeywords") ?: d.customNegativeKeywords,
+                mustHaveKeywords = l("mustHaveKeywords") ?: d.mustHaveKeywords,
+                niceToHaveKeywords = l("niceToHaveKeywords") ?: d.niceToHaveKeywords,
+                dealBreakerKeywords = l("dealBreakerKeywords") ?: d.dealBreakerKeywords,
                 enabledDirectSectors = l("enabledDirectSectors") ?: d.enabledDirectSectors,
                 enabledDirectCompanies = l("enabledDirectCompanies") ?: d.enabledDirectCompanies
             )
@@ -307,10 +318,22 @@ data class AppSettings(
     val dailySummaryMinute: Int = 0,
     val checkIntervalHours: Int = 4,
     val wifiOnly: Boolean = false,
+    val networkDataMode: NetworkDataMode = NetworkDataMode.HYBRID,
+    val monthlyMobileCapMb: Int = 0, // 0 = bez limitu
+    val requireChargingForAi: Boolean = false,
+    val allowModelDownloadOnMobile: Boolean = false,
+    val selectedGemmaVariant: GemmaModelVariant = GemmaModelVariant.NONE,
     val wifiServerEnabled: Boolean = false,
     val wifiServerPort: Int = 8080,
-    val sourceCooldownOption: SourceCooldownOption = SourceCooldownOption.HOURS_24
+    val sourceCooldownOption: SourceCooldownOption = SourceCooldownOption.HOURS_24,
+    val hasShownAboutOnFirstLaunch: Boolean = false,
+    val lastBackgroundCheckAt: Long = 0L,
+    val lastBackgroundCheckStatus: String = ""
 ) {
+    /** Effective mode honoring legacy wifiOnly flag when explicitly set. */
+    val effectiveNetworkMode: NetworkDataMode
+        get() = if (wifiOnly) NetworkDataMode.WIFI_ONLY else networkDataMode
+
     fun formattedSummaryTime(): String =
         String.format("%02d:%02d", dailySummaryHour.coerceIn(0, 23), dailySummaryMinute.coerceIn(0, 59))
 
@@ -320,9 +343,17 @@ data class AppSettings(
         "dailySummaryMinute=$dailySummaryMinute",
         "checkIntervalHours=$checkIntervalHours",
         "wifiOnly=$wifiOnly",
+        "networkDataMode=${networkDataMode.id}",
+        "monthlyMobileCapMb=$monthlyMobileCapMb",
+        "requireChargingForAi=$requireChargingForAi",
+        "allowModelDownloadOnMobile=$allowModelDownloadOnMobile",
+        "selectedGemmaVariant=${selectedGemmaVariant.id}",
         "wifiServerEnabled=$wifiServerEnabled",
         "wifiServerPort=$wifiServerPort",
-        "sourceCooldownOption=${sourceCooldownOption.id}"
+        "sourceCooldownOption=${sourceCooldownOption.id}",
+        "hasShownAboutOnFirstLaunch=$hasShownAboutOnFirstLaunch",
+        "lastBackgroundCheckAt=$lastBackgroundCheckAt",
+        "lastBackgroundCheckStatus=${lastBackgroundCheckStatus.replace("\n", " ")}"
     ).joinToString("\n")
 
     companion object {
@@ -342,6 +373,9 @@ data class AppSettings(
             val mode = map["notificationMode"]?.let { name ->
                 NotificationMode.entries.firstOrNull { it.name == name }
             } ?: d.notificationMode
+            val legacyWifiOnly = map["wifiOnly"]?.toBooleanStrictOrNull() ?: d.wifiOnly
+            val netMode = map["networkDataMode"]?.let(NetworkDataMode::fromId)
+                ?: if (legacyWifiOnly) NetworkDataMode.WIFI_ONLY else d.networkDataMode
             return AppSettings(
                 notificationMode = mode,
                 dailySummaryHour = (map["dailySummaryHour"]?.toIntOrNull() ?: d.dailySummaryHour).coerceIn(0, 23),
@@ -349,10 +383,18 @@ data class AppSettings(
                 checkIntervalHours = (map["checkIntervalHours"]?.toIntOrNull() ?: d.checkIntervalHours).let {
                     if (it in ALLOWED_INTERVALS) it else d.checkIntervalHours
                 },
-                wifiOnly = map["wifiOnly"]?.toBooleanStrictOrNull() ?: d.wifiOnly,
+                wifiOnly = netMode == NetworkDataMode.WIFI_ONLY,
+                networkDataMode = netMode,
+                monthlyMobileCapMb = (map["monthlyMobileCapMb"]?.toIntOrNull() ?: d.monthlyMobileCapMb).coerceIn(0, 100_000),
+                requireChargingForAi = map["requireChargingForAi"]?.toBooleanStrictOrNull() ?: d.requireChargingForAi,
+                allowModelDownloadOnMobile = map["allowModelDownloadOnMobile"]?.toBooleanStrictOrNull() ?: d.allowModelDownloadOnMobile,
+                selectedGemmaVariant = GemmaModelVariant.fromId(map["selectedGemmaVariant"]),
                 wifiServerEnabled = map["wifiServerEnabled"]?.toBooleanStrictOrNull() ?: d.wifiServerEnabled,
                 wifiServerPort = (map["wifiServerPort"]?.toIntOrNull() ?: d.wifiServerPort).coerceIn(1024, 65535),
-                sourceCooldownOption = SourceCooldownOption.fromId(map["sourceCooldownOption"])
+                sourceCooldownOption = SourceCooldownOption.fromId(map["sourceCooldownOption"]),
+                hasShownAboutOnFirstLaunch = map["hasShownAboutOnFirstLaunch"]?.toBooleanStrictOrNull() ?: d.hasShownAboutOnFirstLaunch,
+                lastBackgroundCheckAt = map["lastBackgroundCheckAt"]?.toLongOrNull() ?: d.lastBackgroundCheckAt,
+                lastBackgroundCheckStatus = map["lastBackgroundCheckStatus"] ?: d.lastBackgroundCheckStatus
             )
         }
     }

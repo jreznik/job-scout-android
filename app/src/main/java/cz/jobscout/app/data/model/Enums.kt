@@ -172,3 +172,87 @@ enum class SourceCooldownOption(
             entries.firstOrNull { it.id == id || it.name == id } ?: HOURS_24
     }
 }
+
+enum class JobSortOption(val id: String, val labelCz: String) {
+    MATCH_SCORE("score", "Hodnocení"),
+    NEWEST("newest", "Nejnovější"),
+    SALARY_DESC("salary", "Mzda");
+
+    companion object {
+        fun fromId(id: String?): JobSortOption =
+            entries.firstOrNull { it.id == id || it.name == id } ?: MATCH_SCORE
+    }
+}
+
+enum class NetworkDataMode(val id: String, val labelCz: String, val descriptionCz: String) {
+    WIFI_ONLY(
+        "wifi_only",
+        "Jen Wi-Fi",
+        "Všechny portály, firemní stránky i stažení AI jen na Wi-Fi"
+    ),
+    HYBRID(
+        "hybrid",
+        "Hybridní (doporučeno)",
+        "Klasické portály i na datech, firemní stránky a AI model jen na Wi-Fi"
+    ),
+    WIFI_AND_MOBILE(
+        "wifi_and_mobile",
+        "Wi-Fi + mobilní data",
+        "Kontrola portálů i firemních stránek na libovolném připojení"
+    );
+
+    companion object {
+        fun fromId(id: String?): NetworkDataMode =
+            entries.firstOrNull { it.id == id || it.name == id } ?: HYBRID
+    }
+}
+
+enum class GemmaModelVariant(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val minRamGb: Int,
+    val downloadUrl: String,
+    val expectedSha256: String
+) {
+    NONE(
+        id = "none",
+        displayName = "Žádný (jen pravidla)",
+        fileName = "",
+        sizeBytes = 0L,
+        minRamGb = 0,
+        downloadUrl = "",
+        expectedSha256 = ""
+    ),
+    E2B(
+        id = "e2b",
+        displayName = "Gemma 4 E2B (2,58 GB)",
+        fileName = "gemma-4-E2B-it.litertlm",
+        sizeBytes = 2_583_000_000L,
+        minRamGb = 8,
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+        expectedSha256 = ""
+    ),
+    E4B(
+        id = "e4b",
+        displayName = "Gemma 4 E4B (3,66 GB)",
+        fileName = "gemma-4-E4B-it.litertlm",
+        sizeBytes = 3_660_000_000L,
+        minRamGb = 12,
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+        expectedSha256 = ""
+    );
+
+    companion object {
+        fun fromId(id: String?): GemmaModelVariant =
+            entries.firstOrNull { it.id == id || it.name == id } ?: NONE
+    }
+}
+
+enum class AiCoreStatus(val labelCz: String) {
+    AVAILABLE("Dostupný v systému (AICore)"),
+    DOWNLOADABLE("Lze stáhnout přes AICore"),
+    DOWNLOADING("Stahuje se v systému"),
+    UNAVAILABLE("Nedostupný — použije se LiteRT-LM");
+}

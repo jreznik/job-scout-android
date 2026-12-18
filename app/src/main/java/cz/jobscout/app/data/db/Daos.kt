@@ -8,10 +8,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface JobListingDao {
-    @Query("SELECT * FROM job_listings WHERE isHidden = 0 AND matchesFilters = 1 ORDER BY fetchedAt DESC")
+    @Query("SELECT * FROM job_listings WHERE isHidden = 0 AND matchesFilters = 1 ORDER BY matchScore DESC, fetchedAt DESC")
     fun observeMatchingJobs(): Flow<List<JobListingEntity>>
 
-    @Query("SELECT * FROM job_listings WHERE isHidden = 0 AND matchesFilters = 1 ORDER BY fetchedAt DESC")
+    @Query("SELECT * FROM job_listings WHERE isHidden = 0 AND matchesFilters = 1 ORDER BY matchScore DESC, fetchedAt DESC")
     suspend fun getMatchingJobsSync(): List<JobListingEntity>
 
     @Query("SELECT * FROM job_listings WHERE isFavorite = 1 AND isHidden = 0 ORDER BY fetchedAt DESC")
@@ -26,6 +26,9 @@ interface JobListingDao {
     @Query("SELECT * FROM job_listings WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): JobListingEntity?
 
+    @Query("SELECT * FROM job_listings WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
+    suspend fun getByDedupGroup(groupKey: String): List<JobListingEntity>
+
     @Query("SELECT COUNT(*) FROM job_listings WHERE isHidden = 0 AND matchesFilters = 1 AND isRead = 0")
     suspend fun countUnreadMatching(): Int
 
@@ -35,11 +38,20 @@ interface JobListingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: JobListingEntity)
 
+    @Query("DELETE FROM job_listings WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
     @Query("UPDATE job_listings SET isFavorite = :fav WHERE id = :id")
     suspend fun setFavorite(id: String, fav: Boolean)
 
+    @Query("UPDATE job_listings SET isFavorite = :fav WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
+    suspend fun setFavoriteByGroup(groupKey: String, fav: Boolean)
+
     @Query("UPDATE job_listings SET isHidden = 1 WHERE id = :id")
     suspend fun hideJob(id: String)
+
+    @Query("UPDATE job_listings SET isHidden = 1 WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
+    suspend fun hideByGroup(groupKey: String)
 
     @Query("UPDATE job_listings SET isHidden = 1 WHERE LOWER(company) = LOWER(:company)")
     suspend fun hideByCompany(company: String)
@@ -47,8 +59,14 @@ interface JobListingDao {
     @Query("UPDATE job_listings SET userNote = :note WHERE id = :id")
     suspend fun updateNote(id: String, note: String)
 
+    @Query("UPDATE job_listings SET userNote = :note WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
+    suspend fun updateNoteByGroup(groupKey: String, note: String)
+
     @Query("UPDATE job_listings SET isRead = 1 WHERE id = :id")
     suspend fun markRead(id: String)
+
+    @Query("UPDATE job_listings SET isRead = 1 WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
+    suspend fun markReadByGroup(groupKey: String)
 
     @Query("UPDATE job_listings SET isRead = 1 WHERE matchesFilters = 1 AND isHidden = 0")
     suspend fun markAllMatchingRead()
@@ -103,6 +121,45 @@ interface SourceHealthDao {
 
     @Query("UPDATE source_health SET state = 'HEALTHY', consecutiveFailures = 0, cooldownUntilAt = 0, lastFailureReason = 'NONE', lastErrorMessage = '' WHERE sourceId = :sourceId")
     suspend fun clearCooldown(sourceId: String)
+}
+
+@Dao
+interface DataUsageDao {
+    @Query("SELECT * FROM data_usage ORDER BY dayEpoch DESC")
+    fun observeAll(): Flow<List<DataUsageEntity>>
+
+    @Query("SELECT * FROM data_usage WHERE dayEpoch >= :sinceDayEpoch")
+    suspend fun getSinceSync(sinceDayEpoch: Long): List<DataUsageEntity>
+
+    @Query("SELECT * FROM data_usage WHERE sourceId = :sourceId AND networkType = :networkType AND dayEpoch = :dayEpoch LIMIT 1")
+    suspend fun getEntry(sourceId: String, networkType: String, dayEpoch: Long): DataUsageEntity?
+
+    @Query("SELECT COALESCE(SUM(bytesReceived + bytesSent), 0) FROM data_usage WHERE networkType = 'MOBILE' AND dayEpoch >= :sinceDayEpoch")
+    suspend fun getMobileBytesSince(sinceDayEpoch: Long): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: DataUsageEntity)
+
+    @Query("DELETE FROM data_usage")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PendingParserFixDao {
+    @Query("SELECT * FROM pending_parser_fixes WHERE status = 'PENDING' ORDER BY createdAt DESC")
+    fun observePending(): Flow<List<PendingParserFixEntity>>
+
+    @Query("SELECT * FROM pending_parser_fixes ORDER BY createdAt DESC")
+    suspend fun getAllSync(): List<PendingParserFixEntity>
+
+    @Query("SELECT * FROM pending_parser_fixes WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): PendingParserFixEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: PendingParserFixEntity)
+
+    @Query("UPDATE pending_parser_fixes SET status = :status WHERE id = :id")
+    suspend fun setStatus(id: String, status: String)
 }
 
 @Dao
