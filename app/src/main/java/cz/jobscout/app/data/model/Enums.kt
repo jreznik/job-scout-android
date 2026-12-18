@@ -1,0 +1,146 @@
+package cz.jobscout.app.data.model
+
+enum class NotificationMode(val labelCz: String, val descriptionCz: String) {
+    DAILY_SUMMARY("Denní souhrn", "Jedna přehledná zpráva denně v nastavený čas"),
+    IMMEDIATE("Okamžitě", "Upozornění hned při nalezení nové shody"),
+    OFF("Vypnuto", "Bez notifikací, nabídky si zkontroluji sama")
+}
+
+enum class PortalId(
+    val id: String,
+    val displayName: String,
+    val domain: String,
+    val loginUrl: String,
+    val searchUrls: List<String>,
+    val requiresLogin: Boolean,
+    val defaultEnabled: Boolean,
+    val isCore: Boolean,
+    val shortNoteCz: String
+) {
+    JOBS_CZ(
+        id = "jobs_cz",
+        displayName = "Jobs.cz",
+        domain = "www.jobs.cz",
+        loginUrl = "https://www.jobs.cz/prihlaseni/",
+        searchUrls = listOf(
+            "https://www.jobs.cz/prace/jihomoravsky-kraj/?field%5B%5D=200900001&field%5B%5D=200900008&employment%5B%5D=full",
+            "https://www.jobs.cz/prace/brno/?q%5B%5D=administrativa+finance"
+        ),
+        requiresLogin = true,
+        defaultEnabled = true,
+        isCore = true,
+        shortNoteCz = "Placené předplatné (Alma Career) — přihlásit 1× ve WebView"
+    ),
+    PRACE_CZ(
+        id = "prace_cz",
+        displayName = "Prace.cz",
+        domain = "www.prace.cz",
+        loginUrl = "https://www.prace.cz/prihlaseni/",
+        searchUrls = listOf(
+            "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=administrativa",
+            "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=finance"
+        ),
+        requiresLogin = true,
+        defaultEnabled = true,
+        isCore = true,
+        shortNoteCz = "Placené předplatné (Alma Career) — přihlásit 1× ve WebView"
+    ),
+    JENPRACE_CZ(
+        id = "jenprace_cz",
+        displayName = "JenPráce.cz",
+        domain = "www.jenprace.cz",
+        loginUrl = "https://www.jenprace.cz/prihlaseni",
+        searchUrls = listOf(
+            "https://www.jenprace.cz/jihomoravsky-kraj/administrativa",
+            "https://www.jenprace.cz/jihomoravsky-kraj/ekonomika-finance"
+        ),
+        requiresLogin = false,
+        defaultEnabled = true,
+        isCore = true,
+        shortNoteCz = "Silný v administrativě, funguje i bez přihlášení"
+    ),
+    LINKEDIN(
+        id = "linkedin",
+        displayName = "LinkedIn",
+        domain = "www.linkedin.com",
+        loginUrl = "https://www.linkedin.com/login",
+        searchUrls = listOf(
+            "https://www.linkedin.com/jobs/search/?keywords=finance%20administration&location=South%20Moravia%2C%20Czechia",
+            "https://www.linkedin.com/jobs/search/?keywords=administrativa%20%C3%BA%C4%8Detn%C3%AD&location=Brno%2C%20Czechia"
+        ),
+        requiresLogin = true,
+        defaultEnabled = true,
+        isCore = true,
+        shortNoteCz = "Přímí zaměstnavatelé, finance a anglické pozice"
+    ),
+    INDEED_CZ(
+        id = "indeed_cz",
+        displayName = "Indeed.cz",
+        domain = "cz.indeed.com",
+        loginUrl = "https://secure.indeed.com/auth",
+        searchUrls = listOf(
+            "https://cz.indeed.com/jobs?q=administrativa+OR+finance&l=Jihomoravsk%C3%BD+kraj"
+        ),
+        requiresLogin = false,
+        defaultEnabled = true,
+        isCore = true,
+        shortNoteCz = "Mezinárodní firmy a role v angličtině"
+    ),
+    JOOBLE(
+        id = "jooble",
+        displayName = "Jooble",
+        domain = "cz.jooble.org",
+        loginUrl = "https://cz.jooble.org/",
+        searchUrls = listOf(
+            "https://cz.jooble.org/SearchResult?rgns=Jihomoravsk%C3%BD%20kraj&ukw=administrativa%20finance"
+        ),
+        requiresLogin = false,
+        defaultEnabled = false,
+        isCore = false,
+        shortNoteCz = "Volitelný agregátor (~1 000 pracovních webů)"
+    ),
+    PROFESIA_CZ(
+        id = "profesia_cz",
+        displayName = "Profesia.cz",
+        domain = "www.profesia.cz",
+        loginUrl = "https://www.profesia.cz/prihlaseni/",
+        searchUrls = listOf(
+            "https://www.profesia.cz/prace/jihomoravsky-kraj/administrativa/",
+            "https://www.profesia.cz/prace/jihomoravsky-kraj/ekonomika-finance-ucetnictvi/"
+        ),
+        requiresLogin = false,
+        defaultEnabled = false,
+        isCore = false,
+        shortNoteCz = "Silnější pozice na Moravě"
+    ),
+    VOLNAMISTA_CZ(
+        id = "volnamista_cz",
+        displayName = "Volnamista.cz",
+        domain = "www.volnamista.cz",
+        loginUrl = "https://www.volnamista.cz/",
+        searchUrls = listOf(
+            "https://www.volnamista.cz/hledani-prace?region=jihomoravsky-kraj&q=administrativa"
+        ),
+        requiresLogin = false,
+        defaultEnabled = false,
+        isCore = false,
+        shortNoteCz = "Napojení na databázi Úřadu práce (veřejný sektor)"
+    ),
+    PRACE_ZA_ROHEM(
+        id = "prace_za_rohem",
+        displayName = "Práce za rohem",
+        domain = "www.pracezarohem.cz",
+        loginUrl = "https://www.pracezarohem.cz/",
+        searchUrls = listOf(
+            "https://www.pracezarohem.cz/nabidky/brno/"
+        ),
+        requiresLogin = false,
+        defaultEnabled = false,
+        isCore = false,
+        shortNoteCz = "Alma Career — silně se překrývá s Jobs.cz a Prace.cz"
+    );
+
+    companion object {
+        fun fromId(id: String): PortalId? = entries.firstOrNull { it.id == id }
+    }
+}
