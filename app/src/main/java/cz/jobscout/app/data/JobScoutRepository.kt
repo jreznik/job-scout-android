@@ -4,6 +4,7 @@ import android.content.Context
 import cz.jobscout.app.data.db.AppDatabase
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PortalStateEntity
+import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.db.SettingsEntity
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
@@ -13,8 +14,17 @@ import cz.jobscout.app.data.model.SearchProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import cz.jobscout.app.domain.fetcher.DirectCompanyFetchSummary
+import cz.jobscout.app.domain.fetcher.DirectCompanyFetcher
+import cz.jobscout.app.domain.fetcher.ParsedJobListing
 import cz.jobscout.app.domain.fetcher.PortalFetchSummary
 import cz.jobscout.app.domain.fetcher.PortalFetcher
+import cz.jobscout.app.domain.health.SourceHealthManager
+import cz.jobscout.app.domain.packs.AndroidPackAssetProvider
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
+import cz.jobscout.app.domain.packs.PortalPackRepository
+import cz.jobscout.app.domain.packs.PortalsPack
+import java.io.File
 import cz.jobscout.app.domain.filter.JobFilterEngine
 import cz.jobscout.app.domain.filter.RawJobCandidate
 import kotlinx.coroutines.flow.Flow
@@ -24,15 +34,23 @@ data class CheckRunResult(
     val checkedPortals: Int,
     val newMatchingCount: Int,
     val totalFetched: Int,
-    val summaries: List<PortalFetchSummary>
+    val summaries: List<PortalFetchSummary>,
+    val checkedDirectCompanies: Int = 0,
+    val directSummaries: List<DirectCompanyFetchSummary> = emptyList()
 )
 
 class JobScoutRepository(context: Context) {
     private val db = AppDatabase.getInstance(context)
     private val jobDao = db.jobListingDao()
     private val portalDao = db.portalStateDao()
+    private val sourceHealthDao = db.sourceHealthDao()
     private val settingsDao = db.settingsDao()
-    private val fetcher = PortalFetcher(portalDao)
+    val packRepository = PortalPackRepository(
+        assetProvider = AndroidPackAssetProvider(context.applicationContext),
+        storageDir = File(context.applicationContext.filesDir, "portal-packs")
+    )
+    private val fetcher = PortalFetcher(portalDao, sourceHealthDao)
+    private val directCompanyFetcher = DirectCompanyFetcher(sourceHealthDao)
 
     companion object {
         private const val KEY_FILTER_CONFIG = "filter_config"
@@ -164,7 +182,47 @@ class JobScoutRepository(context: Context) {
 
     suspend fun clearPortalPause(portalId: String) {
         portalDao.clearPause(portalId)
+        sourceHealthDao.clearCooldown(portalId)
     }
+
+    fun observeSourceHealth(): Flow<List<SourceHealthEntity>> = sourceHealthDao.observeAll()
+
+    fun observeProblematicSources(): Flow<List<SourceHealthEntity>> = sourceHealthDao.observeProblematic()
+
+    fun getDirectCompaniesPack(): DirectCompaniesPack? =
+        runCatching { packRepository.loadDirectCompaniesPack() }.getOrNull()
+
+    fun getPortalsPack(): PortalsPack? =
+        runCatching { packRepository.loadPortalsPack() }.getOrNull()
+
+    suspend fun retrySource(sourceId: String) {
+        val existing = sourceHealthDao.getById(sourceId)
+        if (existing != null) {
+            sourceHealthDao.upsert(SourceHealthManager.retryNow(existing, System.currentTimeMillis()))
+        } else {
+            sourceHealthDao.clearCooldown(sourceId)
+        }
+        if (PortalId.fromId(sourceId) != null) {
+            portalDao.clearPause(sourceId)
+        }
+    }
+
+    suspend fun disableSource(sourceId: String) {
+        val existing = sourceHealthDao.getById(sourceId)
+        if (existing != null) {
+            sourceHealthDao.upsert(SourceHealthManager.disableByUser(existing))
+        }
+        if (PortalId.fromId(sourceId) != null) {
+            portalDao.setEnabled(sourceId, false)
+        } else if (sourceId.startsWith("company:")) {
+            val companyId = sourceId.removePrefix("company:")
+            val cfg = getFilterConfig()
+            if (companyId in cfg.enabledDirectCompanies) {
+                saveFilterConfig(cfg.copy(enabledDirectCompanies = cfg.enabledDirectCompanies - companyId))
+            }
+        }
+    }
+
 
     suspend fun markPortalLoggedIn(portalId: String) {
         portalDao.setLoggedInHint(portalId, true)
@@ -231,71 +289,108 @@ class JobScoutRepository(context: Context) {
     }
 
     /**
-     * Checks all enabled portals sequentially with anti-blocking protection.
+     * Checks all enabled portals AND enabled direct company career pages sequentially,
+     * honoring anti-blocking protection, versioned portal packs, and configurable per-source cooldowns.
      */
     suspend fun runCheckNow(respectWaitDelay: Boolean = true): CheckRunResult {
         ensureInitialized()
         val config = getFilterConfig()
+        val settings = getAppSettings()
+        val cooldownOption = settings.sourceCooldownOption
         val states = portalDao.getAllSync().associateBy { it.portalId }
         val enabledPortals = PortalId.entries.filter { states[it.id]?.enabled ?: it.defaultEnabled }
+        val portalPackById = getPortalsPack()?.portals?.associateBy { it.id }.orEmpty()
 
         val summaries = mutableListOf<PortalFetchSummary>()
         var totalFetched = 0
         var newMatching = 0
 
         for (portal in enabledPortals) {
-            val (parsedList, summary) = fetcher.fetchPortal(portal, respectWaitDelay = respectWaitDelay)
+            val (parsedList, summary) = fetcher.fetchPortal(
+                portal = portal,
+                respectWaitDelay = respectWaitDelay,
+                cooldownOption = cooldownOption,
+                packConfig = portalPackById[portal.id]
+            )
             summaries += summary
             totalFetched += parsedList.size
+            newMatching += persistParsedListings(parsedList, config)
+        }
 
-            val toSave = mutableListOf<JobListingEntity>()
-            for (item in parsedList) {
-                val existing = jobDao.getById(item.id)
-                val eval = JobFilterEngine.evaluate(
-                    RawJobCandidate(
-                        title = item.title,
-                        company = item.company,
-                        location = item.location,
-                        salaryText = item.salaryText,
-                        snippet = item.snippet
-                    ),
-                    config
-                )
-                if (existing == null && eval.matches) {
-                    newMatching++
-                }
-                toSave += JobListingEntity(
-                    id = item.id,
-                    portalId = item.portalId.id,
-                    title = item.title,
-                    company = item.company,
-                    location = item.location,
-                    salaryText = item.salaryText,
-                    salaryMin = eval.salaryMin,
-                    salaryMax = eval.salaryMax,
-                    url = item.url,
-                    snippet = item.snippet,
-                    hasHomeOffice = eval.hasHomeOffice,
-                    matchesFilters = eval.matches,
-                    filterReasons = eval.rejectionReasons.joinToString("; "),
-                    isFavorite = existing?.isFavorite ?: false,
-                    isHidden = existing?.isHidden ?: false,
-                    isRead = existing?.isRead ?: false,
-                    userNote = existing?.userNote ?: "",
-                    fetchedAt = existing?.fetchedAt ?: System.currentTimeMillis(),
-                    publishedText = item.publishedText
-                )
-            }
-            if (toSave.isNotEmpty()) {
-                jobDao.upsertAll(toSave)
-            }
+        // Direct company career pages selected in the active SearchProfile
+        val directSummaries = mutableListOf<DirectCompanyFetchSummary>()
+        val directPack = getDirectCompaniesPack()
+        val selectedCompanies = directPack?.resolveSelectedCompanies(
+            selectedSectorIds = config.enabledDirectSectors.toSet(),
+            selectedCompanyIds = config.enabledDirectCompanies.toSet()
+        ).orEmpty()
+
+        for (company in selectedCompanies) {
+            val (parsedList, summary) = directCompanyFetcher.fetchCompany(
+                company = company,
+                cooldownOption = cooldownOption
+            )
+            directSummaries += summary
+            totalFetched += parsedList.size
+            newMatching += persistParsedListings(parsedList, config)
         }
 
         return CheckRunResult(
             checkedPortals = enabledPortals.size,
             newMatchingCount = newMatching,
             totalFetched = totalFetched,
-            summaries = summaries
+            summaries = summaries,
+            checkedDirectCompanies = selectedCompanies.size,
+            directSummaries = directSummaries
         )
+    }
+
+    private suspend fun persistParsedListings(
+        parsedList: List<ParsedJobListing>,
+        config: FilterConfig
+    ): Int {
+        var newMatching = 0
+        val toSave = mutableListOf<JobListingEntity>()
+        for (item in parsedList) {
+            val existing = jobDao.getById(item.id)
+            val eval = JobFilterEngine.evaluate(
+                RawJobCandidate(
+                    title = item.title,
+                    company = item.company,
+                    location = item.location,
+                    salaryText = item.salaryText,
+                    snippet = item.snippet
+                ),
+                config
+            )
+            if (existing == null && eval.matches) {
+                newMatching++
+            }
+            toSave += JobListingEntity(
+                id = item.id,
+                portalId = item.sourceId.ifBlank { item.portalId.id },
+                title = item.title,
+                company = item.company,
+                location = item.location,
+                salaryText = item.salaryText,
+                salaryMin = eval.salaryMin,
+                salaryMax = eval.salaryMax,
+                url = item.url,
+                snippet = item.snippet,
+                hasHomeOffice = eval.hasHomeOffice,
+                matchesFilters = eval.matches,
+                filterReasons = eval.rejectionReasons.joinToString("; "),
+                isFavorite = existing?.isFavorite ?: false,
+                isHidden = existing?.isHidden ?: false,
+                isRead = existing?.isRead ?: false,
+                userNote = existing?.userNote ?: "",
+                fetchedAt = existing?.fetchedAt ?: System.currentTimeMillis(),
+                publishedText = item.publishedText
+            )
+        }
+        if (toSave.isNotEmpty()) {
+            jobDao.upsertAll(toSave)
+        }
+        return newMatching
     }
 }

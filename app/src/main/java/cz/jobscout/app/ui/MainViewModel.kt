@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import cz.jobscout.app.JobScoutApp
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PortalStateEntity
+import cz.jobscout.app.data.db.SourceHealthEntity
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.NotificationMode
@@ -39,6 +41,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** null until loaded from Room. */
     val profileState: StateFlow<ProfileState?> = repo.observeProfileState()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val sourceHealth: StateFlow<List<SourceHealthEntity>> = repo.observeSourceHealth()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val problematicSources: StateFlow<List<SourceHealthEntity>> = repo.observeProblematicSources()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val directCompaniesPack: DirectCompaniesPack? by lazy { repo.getDirectCompaniesPack() }
 
     val appSettings: StateFlow<AppSettings> = repo.observeAppSettings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings.defaults())
@@ -189,5 +199,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         stopWifiServerInternal()
         super.onCleared()
+    }
+
+    fun retrySource(sourceId: String) {
+        viewModelScope.launch {
+            repo.retrySource(sourceId)
+            _statusBanner.value = "Zdroj byl obnoven — při příští kontrole se zkusí znovu."
+        }
+    }
+
+    fun disableSource(sourceId: String) {
+        viewModelScope.launch {
+            repo.disableSource(sourceId)
+            _statusBanner.value = "Zdroj byl vypnut."
+        }
     }
 }

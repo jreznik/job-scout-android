@@ -144,3 +144,31 @@ enum class PortalId(
         fun fromId(id: String): PortalId? = entries.firstOrNull { it.id == id }
     }
 }
+
+enum class SourceHealthState(val labelCz: String) {
+    HEALTHY("V pořádku"),
+    DEGRADED("Zhoršený stav"),
+    PAUSED_COOLDOWN("Pozastaveno"),
+    DISABLED_BY_USER("Vypnuto uživatelem");
+
+    companion object {
+        fun fromName(name: String?): SourceHealthState =
+            entries.firstOrNull { it.name == name } ?: HEALTHY
+    }
+}
+
+enum class SourceCooldownOption(
+    val id: String,
+    val labelCz: String,
+    val durationMs: Long
+) {
+    HOURS_6("6h", "6 hodin", 6L * 3_600_000L),
+    HOURS_24("24h", "24 hodin", 24L * 3_600_000L),
+    HOURS_72("72h", "72 hodin", 72L * 3_600_000L),
+    MANUAL_ONLY("manual", "Do ručního obnovení", Long.MAX_VALUE);
+
+    companion object {
+        fun fromId(id: String?): SourceCooldownOption =
+            entries.firstOrNull { it.id == id || it.name == id } ?: HOURS_24
+    }
+}

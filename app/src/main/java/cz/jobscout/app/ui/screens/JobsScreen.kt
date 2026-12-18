@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
+import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.PortalWebViewActivity
@@ -76,7 +77,10 @@ fun JobsScreen(
     onOpenJob: (String) -> Unit,
     profileState: ProfileState = ProfileState(),
     onSwitchProfile: (String) -> Unit = {},
-    onNewProfile: () -> Unit = {}
+    onNewProfile: () -> Unit = {},
+    problematicSources: List<SourceHealthEntity> = emptyList(),
+    onRetrySource: (String) -> Unit = {},
+    onDisableSource: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -142,6 +146,16 @@ fun JobsScreen(
                 onSwitch = onSwitchProfile,
                 onNewProfile = onNewProfile
             )
+        }
+
+        if (problematicSources.isNotEmpty()) {
+            item(key = "source-errors") {
+                SourceErrorNoticeCard(
+                    problematicSources = problematicSources,
+                    onRetrySource = onRetrySource,
+                    onDisableSource = onDisableSource
+                )
+            }
         }
 
         if (!statusBanner.isNullOrBlank()) {

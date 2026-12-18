@@ -41,6 +41,26 @@ data class PortalStateEntity(
     val loggedInHint: Boolean = false
 )
 
+@Entity(tableName = "source_health")
+data class SourceHealthEntity(
+    @PrimaryKey val sourceId: String,
+    val sourceName: String,
+    val sourceType: String, // "portal" or "direct_company"
+    val parserVersion: Int = 1,
+    val state: String = "HEALTHY", // HEALTHY, DEGRADED, PAUSED_COOLDOWN, DISABLED_BY_USER
+    val consecutiveFailures: Int = 0,
+    val totalSuccesses: Int = 0,
+    val totalFailures: Int = 0,
+    val lastSuccessAt: Long = 0L,
+    val lastFailureAt: Long = 0L,
+    val lastFailureReason: String = "NONE",
+    val lastErrorMessage: String = "",
+    val cooldownUntilAt: Long = 0L,
+    val lastExtractedCount: Int = 0,
+    val baselineMedianCount: Int = 0,
+    val lastTierUsed: String = "NONE"
+)
+
 @Entity(tableName = "app_kv")
 data class SettingsEntity(
     @PrimaryKey val key: String,

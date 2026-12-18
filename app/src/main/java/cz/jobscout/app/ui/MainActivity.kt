@@ -63,6 +63,8 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val jobs by vm.matchingJobs.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val portals by vm.portals.collectAsStateWithLifecycle()
+    val sourceHealth by vm.sourceHealth.collectAsStateWithLifecycle()
+    val problematicSources by vm.problematicSources.collectAsStateWithLifecycle()
     val filterConfig by vm.filterConfig.collectAsStateWithLifecycle()
     val appSettings by vm.appSettings.collectAsStateWithLifecycle()
     val isChecking by vm.isChecking.collectAsStateWithLifecycle()
@@ -161,7 +163,10 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onOpenJob = vm::markRead,
                     profileState = profiles,
                     onSwitchProfile = vm::switchProfile,
-                    onNewProfile = { wizard = WizardState.forNew() }
+                    onNewProfile = { wizard = WizardState.forNew() },
+                    problematicSources = problematicSources,
+                    onRetrySource = vm::retrySource,
+                    onDisableSource = vm::disableSource
                 )
                 1 -> FavoritesScreen(
                     favorites = favorites,
@@ -171,7 +176,13 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                 2 -> PortalsScreen(
                     portalStates = portals,
                     onTogglePortal = vm::setPortalEnabled,
-                    onClearPause = vm::clearPortalPause
+                    onClearPause = vm::clearPortalPause,
+                    problematicSources = problematicSources,
+                    onRetrySource = vm::retrySource,
+                    onDisableSource = vm::disableSource,
+                    directCompaniesPack = vm.directCompaniesPack,
+                    filterConfig = filterConfig,
+                    onUpdateFilter = vm::updateFilterConfig
                 )
                 3 -> SettingsScreen(
                     filterConfig = filterConfig,
@@ -190,6 +201,10 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onRenameProfile = vm::renameProfile,
                     onDuplicateProfile = vm::duplicateProfile,
                     onDeleteProfile = vm::deleteProfile,
+                    sourceHealth = sourceHealth,
+                    onRetrySource = vm::retrySource,
+                    onDisableSource = vm::disableSource,
+                    directCompaniesPack = vm.directCompaniesPack,
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

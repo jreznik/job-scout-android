@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.PortalStateEntity
+import cz.jobscout.app.data.db.SourceHealthEntity
+import cz.jobscout.app.data.model.FilterConfig
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.ui.PortalWebViewActivity
 import cz.jobscout.app.ui.theme.ScoutColors
@@ -41,7 +44,13 @@ import java.util.Locale
 fun PortalsScreen(
     portalStates: List<PortalStateEntity>,
     onTogglePortal: (String, Boolean) -> Unit,
-    onClearPause: (String) -> Unit
+    onClearPause: (String) -> Unit,
+    problematicSources: List<SourceHealthEntity> = emptyList(),
+    onRetrySource: (String) -> Unit = {},
+    onDisableSource: (String) -> Unit = {},
+    directCompaniesPack: DirectCompaniesPack? = null,
+    filterConfig: FilterConfig = FilterConfig.defaults(),
+    onUpdateFilter: ((FilterConfig) -> FilterConfig) -> Unit = {}
 ) {
     val context = LocalContext.current
     val stateMap = portalStates.associateBy { it.portalId }
@@ -62,6 +71,16 @@ fun PortalsScreen(
                 Text(
                     "Do placených portálů (Jobs.cz, Prace.cz) se stačí přihlásit jednou — aplikace si uloží relaci a stahuje šetrně jako běžný prohlížeč.",
                     style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        if (problematicSources.isNotEmpty()) {
+            item(key = "portal-source-errors") {
+                SourceErrorNoticeCard(
+                    problematicSources = problematicSources,
+                    onRetrySource = onRetrySource,
+                    onDisableSource = onDisableSource
                 )
             }
         }
@@ -118,6 +137,15 @@ fun PortalsScreen(
                 },
                 onClearPause = { onClearPause(portal.id) }
             )
+        }
+        if (directCompaniesPack != null) {
+            item(key = "direct-companies") {
+                DirectCompaniesSelectorCard(
+                    pack = directCompaniesPack,
+                    filterConfig = filterConfig,
+                    onUpdateFilter = onUpdateFilter
+                )
+            }
         }
     }
 }

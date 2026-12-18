@@ -57,7 +57,11 @@ data class FilterConfig(
     val agencyBlacklist: List<String> = DEFAULT_AGENCY_BLACKLIST,
 
     val customPositiveKeywords: List<String> = emptyList(),
-    val customNegativeKeywords: List<String> = emptyList()
+    val customNegativeKeywords: List<String> = emptyList(),
+
+    // --- Přímé kariérní stránky firem (direct-companies-cz.json) ---
+    val enabledDirectSectors: List<String> = emptyList(),
+    val enabledDirectCompanies: List<String> = emptyList()
 ) {
     val excludeShiftWork: Boolean get() = shiftPreference != ShiftPreference.ANY
     val excludeGerman: Boolean
@@ -98,6 +102,8 @@ data class FilterConfig(
             "agencyBlacklist" to joinList(agencyBlacklist),
             "customPositiveKeywords" to joinList(customPositiveKeywords),
             "customNegativeKeywords" to joinList(customNegativeKeywords),
+            "enabledDirectSectors" to joinList(enabledDirectSectors),
+            "enabledDirectCompanies" to joinList(enabledDirectCompanies),
             // legacy mirrors (v0.1 keys) so older readers / debugging stay meaningful
             "conditionalLocationEnabled" to locationFilterEnabled.toString(),
             "fullTimeHppOnly" to (employmentTypes == listOf(EmploymentType.FULL_TIME_HPP.id)).toString()
@@ -254,7 +260,9 @@ data class FilterConfig(
                 excludeAgencies = b("excludeAgencies", d.excludeAgencies),
                 agencyBlacklist = l("agencyBlacklist") ?: d.agencyBlacklist,
                 customPositiveKeywords = l("customPositiveKeywords") ?: d.customPositiveKeywords,
-                customNegativeKeywords = l("customNegativeKeywords") ?: d.customNegativeKeywords
+                customNegativeKeywords = l("customNegativeKeywords") ?: d.customNegativeKeywords,
+                enabledDirectSectors = l("enabledDirectSectors") ?: d.enabledDirectSectors,
+                enabledDirectCompanies = l("enabledDirectCompanies") ?: d.enabledDirectCompanies
             )
         }
 
@@ -300,7 +308,8 @@ data class AppSettings(
     val checkIntervalHours: Int = 4,
     val wifiOnly: Boolean = false,
     val wifiServerEnabled: Boolean = false,
-    val wifiServerPort: Int = 8080
+    val wifiServerPort: Int = 8080,
+    val sourceCooldownOption: SourceCooldownOption = SourceCooldownOption.HOURS_24
 ) {
     fun formattedSummaryTime(): String =
         String.format("%02d:%02d", dailySummaryHour.coerceIn(0, 23), dailySummaryMinute.coerceIn(0, 59))
@@ -312,7 +321,8 @@ data class AppSettings(
         "checkIntervalHours=$checkIntervalHours",
         "wifiOnly=$wifiOnly",
         "wifiServerEnabled=$wifiServerEnabled",
-        "wifiServerPort=$wifiServerPort"
+        "wifiServerPort=$wifiServerPort",
+        "sourceCooldownOption=${sourceCooldownOption.id}"
     ).joinToString("\n")
 
     companion object {
@@ -341,7 +351,8 @@ data class AppSettings(
                 },
                 wifiOnly = map["wifiOnly"]?.toBooleanStrictOrNull() ?: d.wifiOnly,
                 wifiServerEnabled = map["wifiServerEnabled"]?.toBooleanStrictOrNull() ?: d.wifiServerEnabled,
-                wifiServerPort = (map["wifiServerPort"]?.toIntOrNull() ?: d.wifiServerPort).coerceIn(1024, 65535)
+                wifiServerPort = (map["wifiServerPort"]?.toIntOrNull() ?: d.wifiServerPort).coerceIn(1024, 65535),
+                sourceCooldownOption = SourceCooldownOption.fromId(map["sourceCooldownOption"])
             )
         }
     }

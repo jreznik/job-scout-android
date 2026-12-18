@@ -66,7 +66,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AppSettings
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.NotificationMode
 import cz.jobscout.app.data.model.ProfileState
@@ -89,7 +91,11 @@ fun SettingsScreen(
     onEditProfile: (String) -> Unit = {},
     onRenameProfile: (String, String) -> Unit = { _, _ -> },
     onDuplicateProfile: (String) -> Unit = {},
-    onDeleteProfile: (String) -> Unit = {}
+    onDeleteProfile: (String) -> Unit = {},
+    sourceHealth: List<SourceHealthEntity> = emptyList(),
+    onRetrySource: (String) -> Unit = {},
+    onDisableSource: (String) -> Unit = {},
+    directCompaniesPack: DirectCompaniesPack? = null
 ) {
     val activeProfileName = profileState.activeProfile?.name
     val context = LocalContext.current
@@ -425,6 +431,26 @@ fun SettingsScreen(
         }
 
         // 4. BATTERY OPTIMIZATION (MOTOROLA)
+        item {
+            SourceHealthSettingsCard(
+                cooldownOption = appSettings.sourceCooldownOption,
+                onSelectCooldown = { opt -> onUpdateSettings { it.copy(sourceCooldownOption = opt) } },
+                sourceHealth = sourceHealth,
+                onRetrySource = onRetrySource,
+                onDisableSource = onDisableSource
+            )
+        }
+
+        if (directCompaniesPack != null) {
+            item {
+                DirectCompaniesSelectorCard(
+                    pack = directCompaniesPack,
+                    filterConfig = filterConfig,
+                    onUpdateFilter = onUpdateFilter
+                )
+            }
+        }
+
         item {
             val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
             val ignoringBattery = pm.isIgnoringBatteryOptimizations(context.packageName)

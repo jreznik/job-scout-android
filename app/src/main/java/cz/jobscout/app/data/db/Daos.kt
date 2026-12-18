@@ -82,6 +82,30 @@ interface PortalStateDao {
 }
 
 @Dao
+interface SourceHealthDao {
+    @Query("SELECT * FROM source_health ORDER BY sourceName ASC")
+    fun observeAll(): Flow<List<SourceHealthEntity>>
+
+    @Query("SELECT * FROM source_health WHERE state IN ('PAUSED_COOLDOWN', 'DEGRADED') ORDER BY lastFailureAt DESC")
+    fun observeProblematic(): Flow<List<SourceHealthEntity>>
+
+    @Query("SELECT * FROM source_health")
+    suspend fun getAllSync(): List<SourceHealthEntity>
+
+    @Query("SELECT * FROM source_health WHERE sourceId = :sourceId LIMIT 1")
+    suspend fun getById(sourceId: String): SourceHealthEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: SourceHealthEntity)
+
+    @Query("UPDATE source_health SET state = :state WHERE sourceId = :sourceId")
+    suspend fun setState(sourceId: String, state: String)
+
+    @Query("UPDATE source_health SET state = 'HEALTHY', consecutiveFailures = 0, cooldownUntilAt = 0, lastFailureReason = 'NONE', lastErrorMessage = '' WHERE sourceId = :sourceId")
+    suspend fun clearCooldown(sourceId: String)
+}
+
+@Dao
 interface SettingsDao {
     @Query("SELECT value FROM app_kv WHERE key = :key LIMIT 1")
     fun observeValue(key: String): Flow<String?>
