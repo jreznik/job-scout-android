@@ -1,6 +1,5 @@
 package cz.jobscout.app.domain.filter
 
-import cz.jobscout.app.data.model.CzechRegion
 import cz.jobscout.app.data.model.EmploymentType
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.HomeOfficeMode
@@ -26,7 +25,8 @@ data class FilterEvaluation(
 
 /**
  * Evaluates a job candidate against a generic, user-configured [FilterConfig]
- * (one saved search profile). No locality / employment rule is hardcoded to one person.
+ * (one saved search profile). Uses strict word-boundary / Czech-stem matching via
+ * [TextNorm.matchesKeyword] to minimize both false positives and false negatives.
  */
 object JobFilterEngine {
 
@@ -89,10 +89,33 @@ object JobFilterEngine {
     private val DPC_TERMS = listOf("dohoda o pracovni cinnosti")
     private val BRIGADE_TERMS = listOf("brigada", "brigad", "staz", "internship", "intern ")
 
-    fun detectHomeOffice(candidate: RawJobCandidate): Boolean {
-        val fullText = fullTextOf(candidate).lowercase()
-        return HOME_OFFICE_TERMS.any { fullText.contains(it) }
-    }
+    /**
+     * Curated domain synonym expansions (folded) to avoid false negatives on Czech/English
+     * specialist titles (e.g. "Compliance" matching "GRC", "ISO 27001", "NIS2", "EU CRA", "DORA").
+     */
+    private val DOMAIN_SYNONYMS: Map<String, List<String>> = mapOf(
+        "compliance" to listOf(
+            "compliance", "grc", "regulatory", "regulac", "iso 27001", "nis2",
+            "dora", "cra", "cyber resilience", "it audit", "gdpr", "soucin", "shod"
+        ),
+        "grc" to listOf("grc", "compliance", "iso 27001", "nis2", "dora", "cra", "infosec", "it audit"),
+        "kyberbezpecnost" to listOf("kyberbezpec", "cybersec", "infosec", "security", "nis2", "cra", "iso 27001"),
+        "cybersecurity" to listOf("cybersec", "kyberbezpec", "infosec", "security", "nis2", "cra", "iso 27001"),
+        "security" to listOf("security", "kyberbezpec", "cybersec", "infosec", "bezpecnost informac")
+    )
+
+    /**
+     * Cross-cutting modifiers that, when combined with an explicit [JobField] (e.g. IT + Compliance),
+     * narrow that field rather than opening up unrelated sectors (like healthcare billing compliance).
+     */
+    private val CROSS_CUTTING_MODIFIERS = setOf(
+        "compliance", "grc", "audit", "risk", "regulatory", "security", "governance",
+        "legal", "pravn", "analyst", "analytik", "specialist", "specialista",
+        "manager", "manazer", "consultant", "konzultant", "engineer", "lead", "senior", "junior"
+    )
+
+    fun detectHomeOffice(candidate: RawJobCandidate): Boolean =
+        detectHomeOfficeMode(candidate) != HomeOfficeMode.ONSITE
 
     private fun fullTextOf(c: RawJobCandidate) =
         listOf(c.title, c.company, c.location, c.salaryText, c.snippet).joinToString(" ")
@@ -133,6 +156,14 @@ object JobFilterEngine {
         if (ENGLISH_REQUIRED_TERMS.any { full.contains(it) }) found += PostingLanguage.ENGLISH
         if (SLOVAK_TERMS.any { full.contains(it) }) found += PostingLanguage.SLOVAK
         return found
+    }
+
+    fun matchesKeywordOrSynonym(foldedWords: String, keyword: String): Boolean {
+        val clean = TextNorm.fold(keyword.trim())
+        if (clean.isEmpty()) return false
+        if (TextNorm.matchesKeyword(foldedWords, clean)) return true
+        val syns = DOMAIN_SYNONYMS[clean] ?: return false
+        return syns.any { syn -> TextNorm.matchesKeyword(foldedWords, syn) }
     }
 
     fun evaluate(candidate: RawJobCandidate, config: FilterConfig): FilterEvaluation {
@@ -193,15 +224,38 @@ object JobFilterEngine {
             }
         }
 
-        // 7. Field / position: union of selected fields' keywords + custom field keywords
+        // 7. Field / position — strict word-boundary & Czech-stem-aware positive relevance gate.
+        //    When BOTH selected fields and cross-cutting custom field keywords (e.g. IT + Compliance)
+        //    are set, require BOTH to match so non-IT compliance jobs (e.g. healthcare billing) are rejected.
         if (config.fieldFilterEnabled) {
-            val kws = config.fields().flatMap { it.keywords } + config.fieldKeywords
-            if (kws.isNotEmpty()) {
-                val hit = kws.any { kw ->
-                    val f = TextNorm.fold(kw.trim())
-                    f.isNotEmpty() && (fullWords.contains(f) || TextNorm.fold(fullText).contains(f.trim()))
+            val selectedFields = config.fields()
+            val customFieldKws = config.fieldKeywords.map { it.trim() }.filter { it.isNotEmpty() }
+
+            if (selectedFields.isNotEmpty() || customFieldKws.isNotEmpty()) {
+                val fieldHit = selectedFields.any { field ->
+                    field.keywords.any { kw -> TextNorm.matchesKeyword(fullWords, kw) }
                 }
-                if (!hit) reasons += "Mimo zvolený obor / typ pozice"
+                val customHit = customFieldKws.any { kw -> matchesKeywordOrSynonym(fullWords, kw) }
+
+                val passesFieldGate = when {
+                    selectedFields.isNotEmpty() && customFieldKws.isNotEmpty() -> {
+                        val allCrossCutting = customFieldKws.all { kw ->
+                            val folded = TextNorm.fold(kw)
+                            folded in CROSS_CUTTING_MODIFIERS || folded in DOMAIN_SYNONYMS
+                        }
+                        if (allCrossCutting) {
+                            fieldHit && customHit
+                        } else {
+                            fieldHit || customHit
+                        }
+                    }
+                    selectedFields.isNotEmpty() -> fieldHit
+                    else -> customHit
+                }
+
+                if (!passesFieldGate) {
+                    reasons += "Mimo zvolený obor / typ pozice"
+                }
             }
         }
 
@@ -221,14 +275,16 @@ object JobFilterEngine {
             }
         }
 
-        // 10. Custom keywords
-        if (config.customPositiveKeywords.isNotEmpty()) {
-            if (!matchesAny(fullText, config.customPositiveKeywords)) {
+        // 10. Custom keywords (word-boundary + diacritic-normalized + domain synonyms on positives)
+        val posKws = config.customPositiveKeywords.map { it.trim() }.filter { it.isNotEmpty() }
+        if (posKws.isNotEmpty()) {
+            if (posKws.none { kw -> matchesKeywordOrSynonym(fullWords, kw) }) {
                 reasons += "Neobsahuje vlastní požadované klíčové slovo"
             }
         }
-        if (config.customNegativeKeywords.isNotEmpty()) {
-            if (matchesAny(fullText, config.customNegativeKeywords)) {
+        val negKws = config.customNegativeKeywords.map { it.trim() }.filter { it.isNotEmpty() }
+        if (negKws.isNotEmpty()) {
+            if (negKws.any { kw -> TextNorm.matchesKeyword(fullWords, kw) }) {
                 reasons += "Obsahuje vlastní vyloučené klíčové slovo"
             }
         }

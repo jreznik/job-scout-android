@@ -3,7 +3,9 @@ package cz.jobscout.app.domain.scoring
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.JobSortOption
+import cz.jobscout.app.data.model.TextNorm
 import cz.jobscout.app.domain.dedup.JobDeduplicator
+import cz.jobscout.app.domain.filter.JobFilterEngine
 
 data class JobScoreResult(
     val score: Int,
@@ -13,8 +15,8 @@ data class JobScoreResult(
 
 /**
  * Deterministic 0..100 per-listing scoring engine based on the active [FilterConfig]
- * (must-have / nice-to-have / deal-breaker rules, salary, location, Home office,
- * direct employer preference, and freshness) + listing sorting.
+ * (field + custom keyword relevance, must-have / nice-to-have / deal-breaker rules,
+ * salary, location, Home office, direct employer preference, and freshness) + listing sorting.
  */
 object JobScoringEngine {
 
@@ -23,15 +25,16 @@ object JobScoringEngine {
         config: FilterConfig,
         nowMs: Long = System.currentTimeMillis()
     ): JobScoreResult {
-        val haystack = JobDeduplicator.stripDiacritics(
+        val fullWords = TextNorm.words(
             listOf(job.title, job.company, job.location, job.snippet, job.salaryText).joinToString(" ")
-        ).lowercase()
+        )
+        val titleWords = TextNorm.words(job.title)
 
         // 1. Deal-breaker check (Vyloučit) -> immediate 0
         val triggeredDealBreaker = config.dealBreakerKeywords
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .firstOrNull { kw -> haystack.contains(JobDeduplicator.stripDiacritics(kw).lowercase()) }
+            .firstOrNull { kw -> TextNorm.matchesKeyword(fullWords, kw) }
         if (triggeredDealBreaker != null) {
             return JobScoreResult(
                 score = 0,
@@ -43,11 +46,38 @@ object JobScoringEngine {
         var points = 45
         val reasons = mutableListOf<String>()
 
+        // 1b. Domain & keyword relevance boost (prioritizes title + intersection hits)
+        val selectedFields = config.fields()
+        val fieldHitTitle = selectedFields.any { f -> f.keywords.any { kw -> TextNorm.matchesKeyword(titleWords, kw) } }
+        val fieldHitAny = fieldHitTitle || selectedFields.any { f -> f.keywords.any { kw -> TextNorm.matchesKeyword(fullWords, kw) } }
+
+        val customTerms = (config.fieldKeywords + config.customPositiveKeywords)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val customHitTitle = customTerms.any { kw -> JobFilterEngine.matchesKeywordOrSynonym(titleWords, kw) }
+        val customHitAny = customHitTitle || customTerms.any { kw -> JobFilterEngine.matchesKeywordOrSynonym(fullWords, kw) }
+
+        if (selectedFields.isNotEmpty() && customTerms.isNotEmpty()) {
+            if (fieldHitAny && customHitAny) {
+                points += if (fieldHitTitle || customHitTitle) 24 else 16
+                reasons += "Přesná shoda oboru a zaměření"
+            } else if (fieldHitAny || customHitAny) {
+                points -= 12
+            }
+        } else if (selectedFields.isNotEmpty() && fieldHitAny) {
+            points += if (fieldHitTitle) 12 else 6
+            reasons += "Shoda s oborem"
+        } else if (customTerms.isNotEmpty() && customHitAny) {
+            points += if (customHitTitle) 14 else 8
+            reasons += "Shoda klíčového slova"
+        }
+
         // 2. Must-have keywords (Musí platit)
         val mustHaves = config.mustHaveKeywords.map { it.trim() }.filter { it.isNotEmpty() }
         if (mustHaves.isNotEmpty()) {
             val matched = mustHaves.count { kw ->
-                haystack.contains(JobDeduplicator.stripDiacritics(kw).lowercase())
+                JobFilterEngine.matchesKeywordOrSynonym(fullWords, kw)
             }
             if (matched == mustHaves.size) {
                 points += 18
@@ -63,7 +93,7 @@ object JobScoringEngine {
         val niceToHaves = config.niceToHaveKeywords.map { it.trim() }.filter { it.isNotEmpty() }
         if (niceToHaves.isNotEmpty()) {
             val matched = niceToHaves.filter { kw ->
-                haystack.contains(JobDeduplicator.stripDiacritics(kw).lowercase())
+                JobFilterEngine.matchesKeywordOrSynonym(fullWords, kw)
             }
             if (matched.isNotEmpty()) {
                 val bonus = (matched.size * 7).coerceAtMost(15)

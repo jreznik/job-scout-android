@@ -3,11 +3,7 @@ package cz.jobscout.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -74,6 +69,8 @@ import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.domain.ai.InstalledModelInfo
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
+import cz.jobscout.app.domain.background.OemBackgroundGuide
+import cz.jobscout.app.domain.background.OemVendor
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.data.model.FilterConfig
@@ -122,10 +119,8 @@ fun SettingsScreen(
     val activeProfileName = profileState.activeProfile?.name
     val context = LocalContext.current
     var showResetDialog by remember { mutableStateOf(false) }
-    var salaryInput by remember(filterConfig.minSalaryCzk) { mutableStateOf(filterConfig.minSalaryCzk.toString()) }
     var newPositiveKw by remember { mutableStateOf("") }
     var newNegativeKw by remember { mutableStateOf("") }
-    var newFieldKw by remember { mutableStateOf("") }
     var newBlacklistKw by remember { mutableStateOf("") }
     var copiedNotice by remember { mutableStateOf(false) }
 
@@ -517,47 +512,19 @@ fun SettingsScreen(
             }
         }
 
-        if (backgroundHealth != null) {
-            item {
-                OemBackgroundGuideCard(health = backgroundHealth)
-            }
+        item {
+            val effectiveBgHealth = backgroundHealth ?: BackgroundHealthStatus(
+                vendor = OemVendor.detect(),
+                batteryUnrestricted = OemBackgroundGuide.isIgnoringBatteryOptimizations(context),
+                workManagerScheduled = false,
+                lastBackgroundRunAt = appSettings.lastBackgroundCheckAt,
+                lastBackgroundRunStatus = appSettings.lastBackgroundCheckStatus
+            )
+            OemBackgroundGuideCard(health = effectiveBgHealth)
         }
 
         item {
             AboutSettingsEntryCard(onOpenAbout = onOpenAbout)
-        }
-
-        item {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-            val ignoringBattery = pm.isIgnoringBatteryOptimizations(context.packageName)
-
-            SettingsCard(
-                title = "Spolehlivý běh na pozadí (Motorola)",
-                subtitle = if (ignoringBattery) {
-                    "Výjimka z optimalizace baterie je aktivní — kontroly i ranní souhrn poběží spolehlivě."
-                } else {
-                    "Motorola bývá šetrná, ale pro jistotu doporučujeme povolit výjimku z optimalizace baterie, aby ranní souhrn v 8:00 chodil přesně."
-                }
-            ) {
-                Button(
-                    onClick = {
-                        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        }
-                        runCatching { context.startActivity(directIntent) }.onFailure {
-                            runCatching {
-                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
-                ) {
-                    Icon(Icons.Outlined.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (ignoringBattery) "Otevřít nastavení baterie" else "Povolit výjimku baterie")
-                }
-            }
         }
     }
 }

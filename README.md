@@ -4,9 +4,9 @@ Android aplikace, která pravidelně prochází pracovní portály, vyřadí nab
 
 Projekt vznikl pro konkrétní hledání (administrativa a finance v Brně a Jihomoravském kraji), od verze 0.2 je ale nastavení obecné: každý si může založit vlastní profily hledání s libovolnou lokalitou, oborem a dalšími kritérii.
 
-Aktuální verze: **0.2** (`versionCode = 2`).
+Aktuální verze: **0.3** (`versionCode = 3`).
 
-## Co aplikace umí (v0.2)
+## Co aplikace umí (v0.3)
 
 - **Průvodce nastavením** v 8 krocích: *Profil a začátek → Lokalita – kraje a města → Bydliště a dojezd → Home office a kombinace → Obor / typ pozice → Úvazek a jazyk inzerátu → Další kritéria → Shrnutí a uložení*. Při prvním spuštění se otevře sám, později ho lze spustit znovu. Každé dokončení průvodce založí nový profil a existující profily nepřepíše. Na začátku lze vyjít z volitelné šablony (původní nastavení pro Brno, finance na dálku, nebo prázdné hledání).
 - **Uložené typy hledání**: více nezávislých profilů, mezi kterými se přepíná na záložce *Nabídky*. Ve *Nastavení* jde profil přepnout, upravit průvodcem, přejmenovat, duplikovat nebo smazat. Úprava filtrů se týká jen aktivního profilu.
@@ -28,6 +28,17 @@ Aktuální verze: **0.2** (`versionCode = 2`).
 - **Frekvence kontrol**: každé 2, 4, 6 nebo 12 hodin, nebo 1× denně; výchozí je každé 4 hodiny. Kontroly běží na Wi-Fi i mobilních datech, případně jen na Wi-Fi.
 - **Sdílení na Windows přes Wi-Fi**: aplikace umí spustit malý webový server na portu 8080. Na počítači ve stejné síti pak stačí otevřít zobrazenou adresu (např. `http://192.168.x.x:8080`) a prohlížet nabídky, ukládat oblíbené a psát poznámky.
 - **Přihlášení na portály**: Jobs.cz, Prace.cz a LinkedIn se otevírají ve vestavěném WebView, přihlásíte se jednou a aplikace dál používá uložené cookies.
+
+
+### Novinky ve verzi 0.3
+
+- **Přesnější vyhledávání a filtrování**: dynamické sestavování dotazů pro portály podle aktivního profilu, vyhodnocení klíčových slov na hranicích slov a českých kořenech (bez falešných shod u krátkých zkratek jako `IT`/`HR`) a oborová synonyma (např. `Compliance` ↔ `GRC`, `ISO 27001`, `NIS2`, `EU CRA`, `DORA`).
+- **Deduplikace napříč portály a hodnocení 0–100 %**: duplicitní inzeráty z více portálů se slučují do jedné karty s čipy zdrojů a sjednoceným skrýváním/oblíbenými; nabídky lze řadit podle **Hodnocení**, **Nejnovější** nebo **Mzdy** a řídit pravidly *Musí platit / Výhoda / Vyloučit*.
+- **Přímé kariérní stránky firem**: verzované JSON balíčky (`cz-portals.json`, `direct-companies-cz.json` s 61 ověřenými českými zaměstnavateli v 8 sektorech) s kontrolou SHA-256 a automatickým rollbackem.
+- **3úrovňová parsing pipeline, monitoring zdraví a samooprava**: strukturované zdroje (API / JSON-LD / sitemapy) → verzované CSS selektory → lokální Gemma 4 fallback; per-source health monitoring s nastavitelným cooldownem (6 h / 24 h / 72 h / ručně), chybovým panelem a samoopravou selektorů s dry-run kontrolou a schválením uživatelem (schválené selektory se ukládají do aktivního balíčku).
+- **Šetření baterie, dat a telemetrie**: sloučené dávkové kontroly přes WorkManager, podmíněné HTTP 304 (`ETag` / `If-Modified-Since`), režimy **Jen Wi-Fi / Hybridní / Wi-Fi + data** s měsíčním limitem mobilních dat a přehled *Nastavení → Spotřeba dat* po jednotlivých zdrojích.
+- **Lokální AI (Gemma 4)**: detekce systémového modelu přes ML Kit (`AICore`) + volitelné navazované stahování modelů `LiteRT-LM` (E2B / E4B) se správou úložiště a plným fungováním i bez staženého modelu.
+- **OEM průvodce pozadím a dialog O aplikaci**: krok-za-krokem nastavení podle výrobce telefonu a trvalý vstup *Nastavení → O aplikaci*.
 
 ### Podporované portály
 
@@ -53,11 +64,11 @@ Omezení: parsery portálů čtou HTML stránek a portály své stránky občas 
 
 Aplikace není v Google Play, instaluje se z APK souboru.
 
-1. Stáhněte `JobScout-v0.2-debug.apk` do telefonu a otevřete ho.
+1. Stáhněte `JobScout-v0.3-debug.apk` do telefonu a otevřete ho.
 2. Pokud se Android zeptá, povolte instalaci z tohoto zdroje (prohlížeč nebo Soubory).
 3. Po instalaci aplikaci spusťte a projděte průvodce nastavením.
 4. V záložce *Portály* se přihlaste na Jobs.cz a Prace.cz (případně LinkedIn), pokud je používáte.
-5. V *Nastavení* povolte notifikace a doporučujeme povolit výjimku z optimalizace baterie (*Spolehlivý běh na pozadí*), jinak může systém pravidelné kontroly a ranní souhrn odkládat. Samsung a Xiaomi mají vlastní omezení na pozadí; podrobnější nastavení pro tyto výrobce je plánované ve verzi 0.3.
+5. V *Nastavení* povolte notifikace a doporučujeme povolit výjimku z optimalizace baterie (*Spolehlivý běh na pozadí*), jinak může systém pravidelné kontroly a ranní souhrn odkládat. V *Nastavení* najdete průvodce spolehlivým během na pozadí pro konkrétního výrobce (Samsung, Xiaomi, OnePlus, Huawei, Motorola, Pixel) včetně kontroly stavu WorkManageru.
 
 Vyžaduje Android 8.0 (API 26) nebo novější.
 
@@ -79,7 +90,7 @@ cd job-scout-android
 
 APK vznikne v `app/build/outputs/apk/debug/app-debug.apk`. Samotné testy spustíte příkazem `./gradlew testDebugUnitTest`.
 
-Unit testy běží na JVM; test obrazovky *Nabídky* používá Robolectric s nativním vykreslováním. Ve verzi 0.2 prochází 42 testů v šesti třídách: `GenericFiltersProfilesWizardTest`, `JobFilterEngineTest`, `SalaryParserTest`, `AntiBlockPolicyTest`, `PortalHtmlParserTest` a `screenshot/NabidkyScreenshotTest`.
+Unit testy běží na JVM; test obrazovky *Nabídky* používá Robolectric s nativním vykreslováním. Ve verzi 0.3 prochází 81 unit testů v 16 testovacích třídách (včetně regresní sady `SearchRelevanceRegressionTest` a screenshot testu `NabidkyScreenshotTest`).
 
 ## Struktura projektu
 

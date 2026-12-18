@@ -4,6 +4,7 @@ import android.webkit.CookieManager
 import cz.jobscout.app.data.db.PortalStateDao
 import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthDao
+import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.SourceCooldownOption
 import cz.jobscout.app.domain.antiblock.AntiBlockPolicy
@@ -51,7 +52,8 @@ class PortalFetcher(
         portal: PortalId,
         respectWaitDelay: Boolean = true,
         cooldownOption: SourceCooldownOption = SourceCooldownOption.HOURS_24,
-        packConfig: PortalSourceConfig? = null
+        packConfig: PortalSourceConfig? = null,
+        filterConfig: FilterConfig? = null
     ): Pair<List<ParsedJobListing>, PortalFetchSummary> = withContext(Dispatchers.IO) {
         val currentState = portalStateDao.getById(portal.id)
             ?: PortalStateEntity(portalId = portal.id, enabled = portal.defaultEnabled)
@@ -94,7 +96,9 @@ class PortalFetcher(
                 var workingState = currentState
                 var workingHealth = existingHealth
                 var any304 = false
-                val searchUrls = packConfig?.searchUrls?.takeIf { it.isNotEmpty() } ?: portal.searchUrls
+                val defaultUrls = packConfig?.searchUrls?.takeIf { it.isNotEmpty() } ?: portal.searchUrls
+                val searchUrls = PortalSearchUrlBuilder.buildUrls(portal, filterConfig, packConfig)
+                val usingDefaultUrls = (searchUrls == defaultUrls)
                 val selectorRules = packConfig?.selectorRules ?: PortalHtmlParser.defaultRulesFor(portal)
 
                 for ((index, searchUrl) in searchUrls.withIndex()) {
@@ -120,8 +124,9 @@ class PortalFetcher(
                         .header("Accept-Language", "cs-CZ,cs;q=0.9,en-US;q=0.8,en;q=0.7")
                         .header("Upgrade-Insecure-Requests", "1")
 
-                    // Conditional HTTP headers to save battery & data (304 Not Modified)
-                    if (index == 0) {
+                    // Conditional HTTP headers to save battery & data (304 Not Modified),
+                    // guarded so profile-specific query URLs never reuse another profile's ETag
+                    if (index == 0 && usingDefaultUrls) {
                         workingHealth?.etag?.takeIf { it.isNotBlank() }?.let {
                             reqBuilder.header("If-None-Match", it)
                         }

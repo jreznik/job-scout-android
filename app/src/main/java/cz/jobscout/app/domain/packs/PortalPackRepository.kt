@@ -55,27 +55,118 @@ class PortalPackRepository(
     private fun activeFile(packId: String): File? = storageDir?.let { File(it, "$packId.active.json") }
     private fun lkgFile(packId: String): File? = storageDir?.let { File(it, "$packId.lkg.json") }
 
+    private fun overridesFile(): File? = storageDir?.let { File(it, "selector-overrides.json") }
+
+    /**
+     * Persists an approved self-healing [SelectorRuleSet] override for [sourceId]
+     * (portal id like "jobs_cz" or direct company id like "company:skoda") into app-private storage.
+     * Immediately takes effect on the next [loadPortalsPack] / [loadDirectCompaniesPack] call.
+     */
+    fun saveSelectorOverride(sourceId: String, rules: SelectorRuleSet) {
+        val file = overridesFile() ?: return
+        file.parentFile?.mkdirs()
+        val current = loadSelectorOverrides().toMutableMap()
+        current[sourceId] = rules
+        val json = buildString {
+            append("{")
+            current.entries.forEachIndexed { idx, (key, r) ->
+                if (idx > 0) append(",")
+                append(quoteJson(key)).append(":").append(serializeRulesToJson(r))
+            }
+            append("}")
+        }
+        file.writeText(json, Charsets.UTF_8)
+    }
+
+    fun getSelectorOverride(sourceId: String): SelectorRuleSet? = loadSelectorOverrides()[sourceId]
+
+    fun loadSelectorOverrides(): Map<String, SelectorRuleSet> {
+        val file = overridesFile() ?: return emptyMap()
+        if (!file.exists()) return emptyMap()
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return emptyMap()
+        val obj = SimpleJson.parseObjectOrNull(raw) ?: return emptyMap()
+        val result = mutableMapOf<String, SelectorRuleSet>()
+        for ((key, value) in obj.entries) {
+            val rulesObj = value as? JsonValue.Obj ?: continue
+            val version = rulesObj.int("parserVersion") ?: 1
+            result[key] = parseSelectorRules(rulesObj, version)
+        }
+        return result
+    }
+
+    fun parseSelectorRulesJson(rawJson: String): SelectorRuleSet? {
+        val obj = SimpleJson.parseObjectOrNull(rawJson) ?: return null
+        val version = obj.int("parserVersion") ?: 1
+        return parseSelectorRules(obj, version)
+    }
+
+    private fun serializeRulesToJson(rules: SelectorRuleSet): String = buildString {
+        append("{")
+        append("\"parserVersion\":").append(rules.parserVersion).append(",")
+        append("\"cardSelectors\":").append(jsonArr(rules.cardSelectors)).append(",")
+        append("\"linkSelectors\":").append(jsonArr(rules.linkSelectors)).append(",")
+        append("\"titleSelectors\":").append(jsonArr(rules.titleSelectors)).append(",")
+        append("\"companySelectors\":").append(jsonArr(rules.companySelectors)).append(",")
+        append("\"locationSelectors\":").append(jsonArr(rules.locationSelectors)).append(",")
+        append("\"salarySelectors\":").append(jsonArr(rules.salarySelectors)).append(",")
+        append("\"publishedSelectors\":").append(jsonArr(rules.publishedSelectors)).append(",")
+        append("\"snippetSelectors\":").append(jsonArr(rules.snippetSelectors)).append(",")
+        append("\"agencyBadgeSelectors\":").append(jsonArr(rules.agencyBadgeSelectors)).append(",")
+        append("\"directBadgeSelectors\":").append(jsonArr(rules.directBadgeSelectors)).append(",")
+        append("\"jobUrlHints\":").append(jsonArr(rules.jobUrlHints))
+        append("}")
+    }
+
+    private fun jsonArr(items: List<String>): String =
+        items.joinToString(prefix = "[", postfix = "]") { quoteJson(it) }
+
+    private fun quoteJson(s: String): String =
+        "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun applyOverridesToPortals(pack: PortalsPack): PortalsPack {
+        val overrides = loadSelectorOverrides()
+        if (overrides.isEmpty()) return pack
+        return pack.copy(
+            portals = pack.portals.map { p ->
+                val ov = overrides[p.id] ?: return@map p
+                p.copy(parserVersion = ov.parserVersion, selectorRules = ov)
+            }
+        )
+    }
+
+    private fun applyOverridesToCompanies(pack: DirectCompaniesPack): DirectCompaniesPack {
+        val overrides = loadSelectorOverrides()
+        if (overrides.isEmpty()) return pack
+        return pack.copy(
+            companies = pack.companies.map { c ->
+                val ov = overrides["company:" + c.id] ?: overrides[c.id] ?: return@map c
+                c.copy(parserVersion = ov.parserVersion, selectorRules = ov)
+            }
+        )
+    }
+
+
     fun loadPortalsPack(packId: String = PACK_CZ_PORTALS): PortalsPack {
         val raw = loadRawPackWithFallback(packId)
         val parsed = runCatching { parsePortalsPack(raw) }.getOrNull()
-        if (parsed != null) return parsed
+        if (parsed != null) return applyOverridesToPortals(parsed)
 
         // Automatic rollback if active override was corrupted
         rollbackPack(packId, "Corrupted active portals pack")
         val bundledRaw = assetProvider.readAssetText(assetPathFor(packId))
             ?: throw IllegalStateException("Bundled asset missing for $packId")
-        return parsePortalsPack(bundledRaw)
+        return applyOverridesToPortals(parsePortalsPack(bundledRaw))
     }
 
     fun loadDirectCompaniesPack(packId: String = PACK_DIRECT_COMPANIES_CZ): DirectCompaniesPack {
         val raw = loadRawPackWithFallback(packId)
         val parsed = runCatching { parseDirectCompaniesPack(raw) }.getOrNull()
-        if (parsed != null) return parsed
+        if (parsed != null) return applyOverridesToCompanies(parsed)
 
         rollbackPack(packId, "Corrupted active direct-companies pack")
         val bundledRaw = assetProvider.readAssetText(assetPathFor(packId))
             ?: throw IllegalStateException("Bundled asset missing for $packId")
-        return parseDirectCompaniesPack(bundledRaw)
+        return applyOverridesToCompanies(parseDirectCompaniesPack(bundledRaw))
     }
 
     /**

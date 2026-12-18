@@ -231,8 +231,14 @@ class JobScoutRepository(context: Context) {
         dataUsageDao.clearAll()
     }
 
-    suspend fun approveParserFix(fixId: String): PendingParserFixEntity? =
-        selfHealingCoordinator.approveFix(fixId)
+    suspend fun approveParserFix(fixId: String): PendingParserFixEntity? {
+        val approved = selfHealingCoordinator.approveFix(fixId) ?: return null
+        val parsedRules = packRepository.parseSelectorRulesJson(approved.proposedRulesJson)
+        if (parsedRules != null) {
+            packRepository.saveSelectorOverride(approved.sourceId, parsedRules)
+        }
+        return approved
+    }
 
     suspend fun rejectParserFix(fixId: String) {
         selfHealingCoordinator.rejectFix(fixId)
@@ -417,7 +423,8 @@ class JobScoutRepository(context: Context) {
                 portal = portal,
                 respectWaitDelay = respectWaitDelay,
                 cooldownOption = cooldownOption,
-                packConfig = portalPackById[portal.id]
+                packConfig = portalPackById[portal.id],
+                filterConfig = config
             )
             summaries += summary
             totalFetched += parsedList.size

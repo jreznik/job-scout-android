@@ -673,7 +673,7 @@ fun OemBackgroundGuideCard(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
                 ) {
-                    Text("Otevřít nastavení baterie")
+                    Text(if (health.batteryUnrestricted) "Otevřít nastavení baterie" else "Povolit výjimku baterie")
                 }
                 OutlinedButton(
                     onClick = {

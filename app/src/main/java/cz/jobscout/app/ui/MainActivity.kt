@@ -130,7 +130,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val showAbout = manualAboutOpen || (!appSettings.hasShownAboutOnFirstLaunch && !firstLaunchAboutDismissed)
     if (showAbout) {
         AboutDialog(
-            versionName = "0.2",
+            versionName = "0.3",
             onDismiss = {
                 manualAboutOpen = false
                 firstLaunchAboutDismissed = true

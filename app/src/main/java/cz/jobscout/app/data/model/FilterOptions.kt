@@ -15,6 +15,33 @@ object TextNorm {
     fun words(text: String): String =
         " " + fold(text).map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
             .split(' ').filter { it.isNotEmpty() }.joinToString(" ") + " "
+
+    /**
+     * Word-boundary & Czech-stem-aware keyword match against already-computed [foldedWords]
+     * (from [words]).
+     * - Short tokens (<= 3 chars, e.g. "it", "hr", "qa", "grc", "cra") MUST match as whole words
+     *   so "it" never matches inside "kvalita", "aktivita", "zajistit", "ředitel", etc.
+     * - Multi-word phrases match on word boundaries (with prefix allowed on the final word if >= 4 chars).
+     * - Longer stems (>= 4 chars, e.g. "vyvoj", "compliance", "administrativ") match at word start
+     *   to cover Czech declensions without matching arbitrary infixes.
+     */
+    fun matchesKeyword(foldedWords: String, keyword: String): Boolean {
+        val norm = words(keyword).trim()
+        if (norm.isEmpty()) return false
+        if (norm.contains(' ')) {
+            val lastWord = norm.substringAfterLast(' ')
+            return if (lastWord.length <= 3) {
+                foldedWords.contains(" $norm ")
+            } else {
+                foldedWords.contains(" $norm")
+            }
+        }
+        return if (norm.length <= 3) {
+            foldedWords.contains(" $norm ")
+        } else {
+            foldedWords.contains(" $norm")
+        }
+    }
 }
 
 /** All 14 Czech regions (kraje) with keywords that identify them in job locations. */
@@ -78,7 +105,7 @@ enum class CzechRegion(val id: String, val label: String, val keywords: List<Str
 
     /** True if the (already folded, padded) location words mention this region or one of its towns. */
     fun matches(foldedLocationWords: String): Boolean =
-        keywords.any { kw -> foldedLocationWords.contains(kw) }
+        keywords.any { kw -> TextNorm.matchesKeyword(foldedLocationWords, kw) }
 
     companion object {
         fun byId(id: String): CzechRegion? = entries.firstOrNull { it.id == id.trim().lowercase() }
@@ -110,7 +137,7 @@ enum class HomeOfficeMode(val id: String, val label: String) {
     }
 }
 
-/** Common job fields with keyword stems (folded, matched as substrings). */
+/** Common job fields with keyword stems (matched via [TextNorm.matchesKeyword] on word boundaries). */
 enum class JobField(val id: String, val label: String, val keywords: List<String>) {
     ADMIN("admin", "Administrativa", listOf(
         "administrativ", "back office", "asistent", "office manager", "kancelar", "referent",
@@ -122,15 +149,21 @@ enum class JobField(val id: String, val label: String, val keywords: List<String
         "rozpoct", "dane", "danov"
     )),
     IT("it", "IT a vývoj", listOf(
-        "vyvoj", "developer", "programator", "software", " it ", "tester", "devops", "frontend",
-        "backend", "spravce site", "datov analytik", "data analyst"
+        "it", "ict", "vyvoj", "developer", "programator", "software", "tester", "qa",
+        "devops", "devsecops", "secops", "frontend", "backend", "fullstack", "full stack",
+        "spravce sit", "sysadmin", "systemov", "network", "cloud", "linux", "kubernetes",
+        "docker", "cybersec", "kyberbezpec", "infosec", "security", "bezpecnost informac",
+        "informacni bezpecnost", "grc", "iso 27001", "nis2", "dora", "cra", "it audit",
+        "it compliance", "data analyst", "datov", "data engineer", "scrum", "python",
+        "java", "kotlin", "javascript", "typescript", "dotnet", "sql", "sap", "siem",
+        "soc", "iam", "pentest", "architekt"
     )),
     SALES("sales", "Obchod a prodej", listOf(
         "obchod", "prodej", "sales", "account manager", "obchodni zastupce"
     )),
     MARKETING("marketing", "Marketing", listOf("marketing", "socialni site", "copywriter", "seo")),
     HR("hr", "HR a personalistika", listOf(
-        " hr ", "personalist", "nabor", "recruit", "lidskych zdroju", "human resources"
+        "hr", "personalist", "nabor", "recruit", "lidskych zdroju", "human resources"
     )),
     LOGISTICS("logistics", "Logistika a doprava", listOf(
         "logist", "doprav", "sklad", "dispecer", "spedic"
