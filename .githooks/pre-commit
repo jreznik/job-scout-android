@@ -1,0 +1,24 @@
+#!/bin/sh
+# Blokuje commit tajných souborů a API klíčů. Závislosti: sh, git, python3.
+exec python3 - <<'PY'
+import re, subprocess, sys, fnmatch, os
+names = subprocess.run(["git","diff","--cached","--name-only","--diff-filter=ACMR"],capture_output=True,text=True).stdout.split("\n")
+bad_files=[".env",".env.*","*.jks","*.keystore","*.p12","*.pfx","*.pem","*.key","google-services.json","local.properties","secrets.properties","keystore.properties","*.apk","*.aab"]
+errs=[]
+for n in filter(None,names):
+    b=os.path.basename(n)
+    if any(fnmatch.fnmatch(b,p) for p in bad_files): errs.append("zakazany soubor: "+n)
+pats={"Anthropic":r"sk-ant-api[0-9a-zA-Z_-]{20,}","OpenAI":r"sk-(proj-|svcacct-)?[A-Za-z0-9_-]{20,}","xAI":r"xai-[A-Za-z0-9]{20,}","Google":r"AIza[0-9A-Za-z_-]{35}","GitHub":r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}","AWS":r"AKIA[0-9A-Z]{16}","Slack":r"xox[baprs]-[0-9A-Za-z-]{10,}","HuggingFace":r"hf_[A-Za-z0-9]{20,}","PrivateKey":r"-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----"}
+dummy=re.compile(r"(test|dummy|fake|example|placeholder|x{6,})",re.I)
+diff=subprocess.run(["git","diff","--cached","-U0","--no-color"],capture_output=True,text=True,errors="replace").stdout
+f=None
+for l in diff.split("\n"):
+    if l.startswith("+++ "): f=l[6:] if l.startswith("+++ b/") else l[4:]; continue
+    if not l.startswith("+"): continue
+    for k,p in pats.items():
+        for m in re.finditer(p,l):
+            if f and f.startswith("app/src/test/") and dummy.search(m.group(0)) and k!="PrivateKey": continue
+            errs.append("%s: mozny %s klic: %s..." % (f,k,m.group(0)[:12]))
+if errs:
+    print("pre-commit: COMMIT ZABLOKOVAN\n  "+"\n  ".join(errs)+"\nVynechat lze jen vedome: git commit --no-verify",file=sys.stderr); sys.exit(1)
+PY

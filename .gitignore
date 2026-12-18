@@ -1,11 +1,27 @@
 .gradle/
 build/
-local.properties
-*.apk
-*.aab
 .idea/
 *.iml
 *.bak
 .kotlin/
 captures/
 .cxx/
+# secrets
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+local.properties
+google-services.json
+secrets.properties
+keystore.properties
+# binaries / models
+*.apk
+*.aab
+*.litertlm
+*.task
+*.gguf

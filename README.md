@@ -137,6 +137,16 @@ Data: Room databáze (`job_listings`, `portal_states`, `app_kv`). Profily hledá
 - dialog *O aplikaci* v Nastavení, který se automaticky zobrazí jen při prvním spuštění;
 - sloučení stejného inzerátu nalezeného na více portálech do jedné karty se štítky zdrojových portálů a společným stavem (skryto, zajímavé, osloveno).
 
+## Ochrana před únikem klíčů
+
+Repozitář obsahuje hook `.githooks/pre-commit`, který zablokuje commit API klíčů (Anthropic, OpenAI, xAI, Google, GitHub, AWS, Slack, Hugging Face), privátních klíčů, keystore, `.env` a APK. Po naklonování ho zapni:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Volitelně lze použít i `pre-commit` s gitleaks (`.pre-commit-config.yaml`): `pre-commit install`.
+
 ## Jak přispět
 
 1. Udělejte fork repozitáře a pracujte ve vlastní větvi.
