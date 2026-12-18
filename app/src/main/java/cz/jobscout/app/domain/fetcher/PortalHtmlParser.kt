@@ -14,37 +14,555 @@ data class ParsedJobListing(
     val salaryText: String,
     val url: String,
     val snippet: String,
-    val publishedText: String
+    val publishedText: String,
+    val sourceId: String = portalId.id,
+    val isDirectEmployerHint: Boolean? = null,
+    val extractedByTier: ParseTier = ParseTier.TIER2_CSS
 )
 
 object PortalHtmlParser {
 
-    fun parse(portal: PortalId, html: String, baseUrl: String): List<ParsedJobListing> {
+    /**
+     * Hardened multi-selector rules for all 9 supported Czech/international job portals.
+     * Each field has ordered fallback selectors so minor markup changes do not break extraction.
+     */
+    fun defaultRulesFor(portal: PortalId): SelectorRuleSet = when (portal) {
+        PortalId.JOBS_CZ -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "article.SearchResultCard",
+                "article[data-test='serp-card']",
+                "article[data-jobad-id]",
+                "div.SearchResultCard",
+                "article"
+            ),
+            linkSelectors = listOf(
+                "a.SearchResultCard__titleLink[href]",
+                "h2 a[href]",
+                "h3 a[href]",
+                "a[data-test='serp-card-title'][href]",
+                "a[href*='/rpd/']",
+                "a[href*='/pd/']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                "h2.SearchResultCard__title",
+                ".SearchResultCard__title",
+                "[data-test='serp-card-title']",
+                "h2",
+                "h3"
+            ),
+            companySelectors = listOf(
+                "[data-test='serp-card-company']",
+                "span[translate='no']",
+                ".SearchResultCard__footerItem:first-of-type",
+                ".SearchResultCard__company",
+                "[class*='company']",
+                "[class*='employer']"
+            ),
+            locationSelectors = listOf(
+                "[data-test='serp-locality']",
+                "li[data-test='serp-locality']",
+                ".SearchResultCard__footerItem[data-test='serp-locality']",
+                ".SearchResultCard__locality",
+                "[class*='locality']",
+                "[class*='location']"
+            ),
+            salarySelectors = listOf(
+                "[data-test='serp-salary']",
+                ".Tag--success",
+                ".SearchResultCard__salary",
+                "[class*='salary']",
+                "[class*='mzda']"
+            ),
+            publishedSelectors = listOf(
+                "time",
+                "[data-test='serp-card-date']",
+                ".SearchResultCard__status",
+                "[class*='date']"
+            ),
+            snippetSelectors = listOf(
+                ".SearchResultCard__body",
+                ".SearchResultCard__perex",
+                "p"
+            ),
+            agencyBadgeSelectors = listOf("[data-test='agency-badge']", ".Tag--agency"),
+            directBadgeSelectors = listOf("[data-test='direct-employer']", ".Tag--direct"),
+            jobUrlHints = listOf("/rpd/", "/pd/")
+        )
+
+        PortalId.PRACE_CZ -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "li.search-result__advert",
+                "article.search-result__advert",
+                "div.search-result__advert",
+                "article[data-advert-id]",
+                "article"
+            ),
+            linkSelectors = listOf(
+                "a.search-result__advert__title__link[href]",
+                "h3 a[href]",
+                "h2 a[href]",
+                "a[href*='/nabidka/']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                "h3.search-result__advert__title",
+                ".search-result__advert__title",
+                "h3",
+                "h2"
+            ),
+            companySelectors = listOf(
+                ".search-result__advert__company",
+                "[data-test='advert-company']",
+                ".company",
+                "[class*='company']",
+                "[class*='employer']"
+            ),
+            locationSelectors = listOf(
+                ".search-result__advert__locality",
+                "[data-test='advert-locality']",
+                ".locality",
+                "[class*='locality']",
+                "[class*='location']"
+            ),
+            salarySelectors = listOf(
+                ".search-result__advert__salary",
+                "[data-test='advert-salary']",
+                ".salary",
+                "[class*='salary']",
+                "[class*='mzda']"
+            ),
+            publishedSelectors = listOf(
+                ".search-result__advert__valid-from",
+                "time",
+                "[class*='date']"
+            ),
+            snippetSelectors = listOf(".search-result__advert__perex", "p"),
+            jobUrlHints = listOf("/nabidka/")
+        )
+
+        PortalId.JENPRACE_CZ -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "article.offer-card",
+                "div.offer-item",
+                "div.offer",
+                "article[data-offer-id]",
+                "article"
+            ),
+            linkSelectors = listOf(
+                "a.offer-card__title[href]",
+                "h2 a[href]",
+                "h3 a[href]",
+                "a[href*='/nabidka/']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                ".offer-card__title",
+                ".offer-title",
+                "h2",
+                "h3"
+            ),
+            companySelectors = listOf(
+                ".offer-card__company",
+                ".company",
+                ".employer",
+                "[class*='company']",
+                "[class*='employer']"
+            ),
+            locationSelectors = listOf(
+                ".offer-card__location",
+                ".location",
+                ".locality",
+                "[class*='location']",
+                "[class*='locality']"
+            ),
+            salarySelectors = listOf(
+                ".offer-card__salary",
+                ".salary",
+                "[class*='salary']",
+                "[class*='mzda']",
+                "[class*='wage']"
+            ),
+            publishedSelectors = listOf("time", ".offer-card__date", "[class*='date']"),
+            snippetSelectors = listOf(".offer-card__perex", ".offer-description", "p"),
+            jobUrlHints = listOf("/nabidka/")
+        )
+
+        PortalId.LINKEDIN -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "div.base-card",
+                "li.jobs-search-results__list-item",
+                "div.job-search-card",
+                "div.base-search-card"
+            ),
+            linkSelectors = listOf(
+                "a.base-card__full-link[href]",
+                "a.job-card-list__title[href]",
+                "a[href*='/jobs/view/']",
+                "h3 a[href]",
+                "h2 a[href]",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                ".base-search-card__title",
+                "h3.base-search-card__title",
+                ".job-card-list__title",
+                "h3",
+                "h2"
+            ),
+            companySelectors = listOf(
+                ".base-search-card__subtitle",
+                "h4.base-search-card__subtitle",
+                ".job-card-container__company-name",
+                "[class*='company']"
+            ),
+            locationSelectors = listOf(
+                ".job-search-card__location",
+                ".job-card-container__metadata-item",
+                "[class*='location']"
+            ),
+            salarySelectors = listOf(
+                ".job-search-card__salary-info",
+                "[class*='salary']"
+            ),
+            publishedSelectors = listOf(
+                "time.job-search-card__listdate",
+                "time.job-search-card__listdate--new",
+                "time"
+            ),
+            snippetSelectors = listOf(".job-search-card__snippet", "p"),
+            jobUrlHints = listOf("/jobs/view/")
+        )
+
+        PortalId.INDEED_CZ -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "div.job_seen_beacon",
+                "td.resultContent",
+                "div.cardOutline",
+                "li.css-5lfssm"
+            ),
+            linkSelectors = listOf(
+                "a.jcs-JobTitle[href]",
+                "a[data-jk][href]",
+                "h2.jobTitle a[href]",
+                "h2 a[href]",
+                "a[href*='/viewjob']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                "h2.jobTitle span[title]",
+                "h2.jobTitle",
+                ".jobTitle",
+                "h2",
+                "h3"
+            ),
+            companySelectors = listOf(
+                "[data-testid='company-name']",
+                ".companyName",
+                "span.companyName",
+                "[class*='company']"
+            ),
+            locationSelectors = listOf(
+                "[data-testid='text-location']",
+                ".companyLocation",
+                "[class*='location']"
+            ),
+            salarySelectors = listOf(
+                ".salary-snippet-container",
+                ".salary-snippet",
+                "[data-testid='attribute_snippet_testid']",
+                "[class*='salary']"
+            ),
+            publishedSelectors = listOf(
+                "span.date",
+                "[data-testid='myJobsStateDate']",
+                "time",
+                "[class*='date']"
+            ),
+            snippetSelectors = listOf(".job-snippet", "div[class*='snippet']", "ul"),
+            jobUrlHints = listOf("/viewjob", "jk=")
+        )
+
+        PortalId.JOOBLE -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "article[data-test-name='_jobCard']",
+                "div[data-test-name='_jobCard']",
+                "article.vacancy-card",
+                "article"
+            ),
+            linkSelectors = listOf(
+                "a[data-test-name='_jobTitle'][href]",
+                "h2 a[href]",
+                "h3 a[href]",
+                "a[href*='/desc/']",
+                "a[href*='/jdp/']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                "[data-test-name='_jobTitle']",
+                "h2",
+                "h3"
+            ),
+            companySelectors = listOf(
+                "[data-test-name='_companyName']",
+                ".company",
+                "[class*='company']",
+                "[class*='employer']"
+            ),
+            locationSelectors = listOf(
+                "[data-test-name='_location']",
+                ".location",
+                "[class*='location']"
+            ),
+            salarySelectors = listOf(
+                "[data-test-name='_salary']",
+                ".salary",
+                "[class*='salary']"
+            ),
+            publishedSelectors = listOf(
+                "[data-test-name='_date']",
+                "time",
+                "[class*='date']"
+            ),
+            snippetSelectors = listOf("[data-test-name='_snippet']", "p"),
+            jobUrlHints = listOf("/desc/", "/jdp/")
+        )
+
+        PortalId.PROFESIA_CZ -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "li.list-row",
+                "article.offer",
+                "div.offer-row",
+                "li[data-offer-id]"
+            ),
+            linkSelectors = listOf(
+                "h2 a[href]",
+                "a.title[href]",
+                "a[id^='offer'][href]",
+                "a[href*='/O']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                "h2 a .title",
+                ".title",
+                "h2",
+                "h3"
+            ),
+            companySelectors = listOf(
+                "span.employer",
+                ".employer",
+                "[class*='company']"
+            ),
+            locationSelectors = listOf(
+                "span.job-location",
+                ".job-location",
+                ".location",
+                "[class*='location']"
+            ),
+            salarySelectors = listOf(
+                "span.label-group a",
+                ".salary",
+                "[class*='salary']",
+                "[class*='mzda']"
+            ),
+            publishedSelectors = listOf(
+                "div.info",
+                "time",
+                "[class*='date']"
+            ),
+            snippetSelectors = listOf(".offer-description", "p"),
+            jobUrlHints = listOf("/o", "/prace/")
+        )
+
+        PortalId.VOLNAMISTA_CZ -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "article.job-item",
+                "div.job-card",
+                "div.vacancy-item",
+                "tr.job-row",
+                "article"
+            ),
+            linkSelectors = listOf(
+                "h2 a[href]",
+                "h3 a[href]",
+                "a.job-title[href]",
+                "a[href*='/detail']",
+                "a[href*='/nabidka']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                ".job-title",
+                "h2",
+                "h3"
+            ),
+            companySelectors = listOf(
+                ".job-company",
+                ".employer",
+                ".company",
+                "[class*='company']",
+                "[class*='employer']"
+            ),
+            locationSelectors = listOf(
+                ".job-location",
+                ".location",
+                ".locality",
+                "[class*='location']",
+                "[class*='locality']"
+            ),
+            salarySelectors = listOf(
+                ".job-salary",
+                ".salary",
+                "[class*='salary']",
+                "[class*='mzda']"
+            ),
+            publishedSelectors = listOf("time", ".job-date", "[class*='date']"),
+            snippetSelectors = listOf(".job-perex", ".job-description", "p"),
+            jobUrlHints = listOf("/detail", "/nabidka")
+        )
+
+        PortalId.PRACE_ZA_ROHEM -> SelectorRuleSet(
+            parserVersion = 2,
+            cardSelectors = listOf(
+                "article.job-card",
+                "div.job-card",
+                "article[data-test='job-card']",
+                "article"
+            ),
+            linkSelectors = listOf(
+                "h2 a[href]",
+                "h3 a[href]",
+                "a[href*='/nabidka/']",
+                "a[href]"
+            ),
+            titleSelectors = listOf(
+                ".job-card__title",
+                "h2",
+                "h3"
+            ),
+            companySelectors = listOf(
+                ".job-card__company",
+                ".company",
+                ".employer",
+                "[class*='company']",
+                "[class*='employer']"
+            ),
+            locationSelectors = listOf(
+                ".job-card__locality",
+                ".location",
+                ".locality",
+                "[class*='locality']",
+                "[class*='location']"
+            ),
+            salarySelectors = listOf(
+                ".job-card__salary",
+                ".salary",
+                "[class*='salary']",
+                "[class*='mzda']"
+            ),
+            publishedSelectors = listOf("time", ".job-card__date", "[class*='date']"),
+            snippetSelectors = listOf(".job-card__perex", "p"),
+            jobUrlHints = listOf("/nabidka/")
+        )
+    }
+
+    /**
+     * Backward-compatible convenience entry point returning parsed listings.
+     * Blocked, CAPTCHA, login-wall, or malformed pages ALWAYS return emptyList().
+     */
+    fun parse(portal: PortalId, html: String, baseUrl: String): List<ParsedJobListing> =
+        parseDetailed(portal, html, baseUrl).listings
+
+    /**
+     * Detailed parse returning structured listings, tier used, and explicit failure classification.
+     */
+    fun parseDetailed(
+        portal: PortalId,
+        html: String,
+        baseUrl: String,
+        httpStatus: Int = 200,
+        ruleOverride: SelectorRuleSet? = null
+    ): ParseResult {
+        val start = System.currentTimeMillis()
+        val preFailure = ResponseClassifier.classifyBeforeParse(httpStatus, html, portal)
+        if (preFailure != null) {
+            return ParseResult(
+                sourceId = portal.id,
+                listings = emptyList(),
+                tierUsed = ParseTier.NONE,
+                failureReason = preFailure,
+                httpStatus = httpStatus,
+                diagnostics = "Pre-parse classification: ${preFailure.name}",
+                durationMs = System.currentTimeMillis() - start
+            )
+        }
+
+        val rules = ruleOverride ?: defaultRulesFor(portal)
+        val listings = parseWithRules(
+            sourceId = portal.id,
+            portal = portal,
+            html = html,
+            baseUrl = baseUrl,
+            rules = rules
+        )
+
+        if (listings.isNotEmpty()) {
+            return ParseResult(
+                sourceId = portal.id,
+                listings = listings,
+                tierUsed = ParseTier.TIER2_CSS,
+                failureReason = ParseFailureReason.NONE,
+                httpStatus = httpStatus,
+                diagnostics = "Parsed ${listings.size} cards with parserVersion=${rules.parserVersion}",
+                durationMs = System.currentTimeMillis() - start
+            )
+        }
+
+        val zeroReason = ResponseClassifier.classifyZeroListings(html)
+        return ParseResult(
+            sourceId = portal.id,
+            listings = emptyList(),
+            tierUsed = ParseTier.TIER2_CSS,
+            failureReason = zeroReason,
+            httpStatus = httpStatus,
+            diagnostics = "Zero cards matched (classified as ${zeroReason.name})",
+            durationMs = System.currentTimeMillis() - start
+        )
+    }
+
+    /**
+     * Reusable CSS selector extractor driven by a versioned [SelectorRuleSet].
+     * Used both by the 9 portals and by direct company career pages (html_list / recruitis).
+     */
+    fun parseWithRules(
+        sourceId: String,
+        portal: PortalId,
+        html: String,
+        baseUrl: String,
+        rules: SelectorRuleSet,
+        defaultCompany: String = "",
+        defaultDirectEmployer: Boolean? = null
+    ): List<ParsedJobListing> {
         if (html.isBlank()) return emptyList()
         val doc = Jsoup.parse(html, baseUrl)
 
-        val cardSelectors = when (portal) {
-            PortalId.JOBS_CZ -> listOf("article.SearchResultCard", "article[data-test='serp-card']", "article")
-            PortalId.PRACE_CZ -> listOf("li.search-result__advert", "article.search-result__advert", "article")
-            PortalId.JENPRACE_CZ -> listOf("article.offer-card", "div.offer-item", "article")
-            PortalId.LINKEDIN -> listOf("div.base-card", "li.jobs-search-results__list-item", "div.job-search-card")
-            PortalId.INDEED_CZ -> listOf("div.job_seen_beacon", "td.resultContent", "div.cardOutline")
-            PortalId.JOOBLE -> listOf("article[data-test-name='_jobCard']", "article")
-            PortalId.PROFESIA_CZ -> listOf("li.list-row", "article.offer")
-            PortalId.VOLNAMISTA_CZ -> listOf("article.job-item", "div.job-card", "article")
-            PortalId.PRACE_ZA_ROHEM -> listOf("article", "div.job-card")
-        }
-
-        val cards = cardSelectors.asSequence()
-            .map { sel -> doc.select(sel) }
-            .firstOrNull { it.isNotEmpty() }
+        val cards = rules.cardSelectors.asSequence()
+            .map { sel -> runCatching { doc.select(sel) }.getOrNull() }
+            .firstOrNull { it != null && it.isNotEmpty() }
             ?: emptyList()
 
         val results = mutableListOf<ParsedJobListing>()
         val seenIds = mutableSetOf<String>()
 
         for (card in cards) {
-            val parsed = extractCard(portal, card) ?: continue
+            val parsed = extractCard(sourceId, portal, card, rules, defaultCompany, defaultDirectEmployer) ?: continue
             if (seenIds.add(parsed.id)) {
                 results += parsed
             }
@@ -57,61 +575,76 @@ object PortalHtmlParser {
                 val href = link.absUrl("href")
                 val title = link.text().trim()
                 if (title.length < 6 || title.length > 140) continue
-                if (!looksLikeJobUrl(portal, href)) continue
+                if (!looksLikeJobUrl(portal, href, rules.jobUrlHints)) continue
                 val parentText = link.parent()?.text()?.trim().orEmpty()
-                val id = stableId(portal, href, title, "")
+                val normUrl = normalizeUrl(href)
+                val id = stableId(sourceId, normUrl, title, defaultCompany)
                 if (seenIds.add(id)) {
                     results += ParsedJobListing(
                         id = id,
                         portalId = portal,
                         title = title,
-                        company = "",
+                        company = defaultCompany,
                         location = "",
-                        salaryText = "",
-                        url = normalizeUrl(href),
+                        salaryText = extractSalaryFallback(parentText),
+                        url = normUrl,
                         snippet = parentText.take(400),
-                        publishedText = ""
+                        publishedText = "",
+                        sourceId = sourceId,
+                        isDirectEmployerHint = defaultDirectEmployer ?: detectDirectEmployerHint(null, parentText, rules),
+                        extractedByTier = ParseTier.TIER2_CSS
                     )
                 }
-                if (results.size >= 30) break
+                if (results.size >= 40) break
             }
         }
 
         return results
     }
 
-    private fun extractCard(portal: PortalId, card: Element): ParsedJobListing? {
-        val linkEl = card.selectFirst(
-            "h2 a[href], h3 a[href], a.SearchResultCard__titleLink[href], a.base-card__full-link[href], a[data-jk][href], a[href]"
-        ) ?: return null
+    private fun extractCard(
+        sourceId: String,
+        portal: PortalId,
+        card: Element,
+        rules: SelectorRuleSet,
+        defaultCompany: String,
+        defaultDirectEmployer: Boolean?
+    ): ParsedJobListing? {
+        val linkEl = if (card.tagName().equals("a", ignoreCase = true) && card.hasAttr("href")) {
+            card
+        } else {
+            selectFirstMatching(card, rules.linkSelectors + listOf("h2 a[href]", "h3 a[href]", "a[href]"))
+        } ?: return null
 
         val url = normalizeUrl(linkEl.absUrl("href"))
         if (url.isBlank() || !url.startsWith("http")) return null
 
         val title = firstNonBlank(
-            card.selectFirst("h2, h3, .SearchResultCard__title, .base-search-card__title, .jobTitle")?.text(),
+            selectFirstText(card, rules.titleSelectors),
+            linkEl.attr("title").takeIf { it.length >= 3 },
             linkEl.text()
         )
         if (title.length < 3) return null
 
         val company = firstNonBlank(
-            card.selectFirst("[data-test='serp-card-company'], .SearchResultCard__footerItem, .base-search-card__subtitle, .companyName, .employer, [class*='company'], [class*='employer']")?.text()
+            selectFirstText(card, rules.companySelectors),
+            defaultCompany
         )
 
-        val location = firstNonBlank(
-            card.selectFirst("[data-test='serp-locality'], .job-search-card__location, .companyLocation, .location, [class*='locality'], [class*='location']")?.text()
-        )
+        val location = selectFirstText(card, rules.locationSelectors)
+        val rawSnippet = firstNonBlank(
+            selectFirstText(card, rules.snippetSelectors),
+            card.text()
+        ).replace(Regex("\\s+"), " ").trim().take(500)
 
         val salaryText = firstNonBlank(
-            card.selectFirst("[data-test='serp-salary'], .salary-snippet, .salary, [class*='salary'], [class*='wage'], [class*='mzda']")?.text()
+            selectFirstText(card, rules.salarySelectors),
+            extractSalaryFallback(rawSnippet)
         )
 
-        val publishedText = firstNonBlank(
-            card.selectFirst("time, [class*='date'], [class*='time']")?.text()
-        )
-
-        val snippet = card.text().replace(Regex("\\s+"), " ").trim().take(500)
-        val id = stableId(portal, url, title, company)
+        val publishedText = selectFirstText(card, rules.publishedSelectors)
+        val directHint = defaultDirectEmployer ?: detectDirectEmployerHint(card, rawSnippet, rules)
+        val id = stableId(sourceId, url, title, company)
 
         return ParsedJobListing(
             id = id,
@@ -121,13 +654,61 @@ object PortalHtmlParser {
             location = location,
             salaryText = salaryText,
             url = url,
-            snippet = snippet,
-            publishedText = publishedText
+            snippet = rawSnippet,
+            publishedText = publishedText,
+            sourceId = sourceId,
+            isDirectEmployerHint = directHint,
+            extractedByTier = ParseTier.TIER2_CSS
         )
     }
 
-    private fun looksLikeJobUrl(portal: PortalId, url: String): Boolean {
+    private fun detectDirectEmployerHint(card: Element?, text: String, rules: SelectorRuleSet): Boolean? {
+        if (card != null) {
+            if (rules.directBadgeSelectors.isNotEmpty() && selectFirstMatching(card, rules.directBadgeSelectors) != null) {
+                return true
+            }
+            if (rules.agencyBadgeSelectors.isNotEmpty() && selectFirstMatching(card, rules.agencyBadgeSelectors) != null) {
+                return false
+            }
+        }
+        val lower = text.lowercase()
+        return when {
+            lower.contains("přímý zaměstnavatel") || lower.contains("direct employer") -> true
+            lower.contains("personální agentura") || lower.contains("obsazujeme pro klienta") || lower.contains("pro našeho klienta") -> false
+            else -> null
+        }
+    }
+
+    private fun extractSalaryFallback(text: String): String {
+        val m = Regex("(\\d{2,3}[\\s\\u00A0]?\\d{3}\\s*[-–—]?\\s*\\d{0,3}[\\s\\u00A0]?\\d{0,3}\\s*(?:Kč|CZK|EUR|€))", RegexOption.IGNORE_CASE)
+            .find(text)
+        return m?.value?.trim().orEmpty()
+    }
+
+    private fun selectFirstMatching(root: Element, selectors: List<String>): Element? {
+        for (sel in selectors) {
+            if (sel.isBlank()) continue
+            val el = runCatching { root.selectFirst(sel) }.getOrNull()
+            if (el != null) return el
+        }
+        return null
+    }
+
+    private fun selectFirstText(root: Element, selectors: List<String>): String {
+        for (sel in selectors) {
+            if (sel.isBlank()) continue
+            val el = runCatching { root.selectFirst(sel) }.getOrNull()
+            val t = el?.text()?.trim()
+            if (!t.isNullOrBlank()) return t
+        }
+        return ""
+    }
+
+    private fun looksLikeJobUrl(portal: PortalId, url: String, customHints: List<String>): Boolean {
         val u = url.lowercase()
+        if (customHints.isNotEmpty()) {
+            return customHints.any { hint -> u.contains(hint.lowercase()) }
+        }
         return when (portal) {
             PortalId.JOBS_CZ -> u.contains("/rpd/") || u.contains("/pd/")
             PortalId.PRACE_CZ -> u.contains("/nabidka/")
@@ -143,14 +724,17 @@ object PortalHtmlParser {
 
     fun normalizeUrl(raw: String): String {
         val clean = raw.trim().substringBefore("#")
-        return clean.replace(Regex("[?&](utm_[^&]+|fbclid=[^&]+|refId=[^&]+|trackingId=[^&]+)"), "")
+        return clean.replace(Regex("[?&](utm_[^&]+|fbclid=[^&]+|refId=[^&]+|trackingId=[^&]+|gclid=[^&]+)"), "")
     }
 
-    fun stableId(portal: PortalId, url: String, title: String, company: String): String {
+    fun stableId(portal: PortalId, url: String, title: String, company: String): String =
+        stableId(portal.id, url, title, company)
+
+    fun stableId(sourceId: String, url: String, title: String, company: String): String {
         val key = if (url.isNotBlank()) {
             normalizeUrl(url).lowercase()
         } else {
-            "${portal.id}|${title.lowercase().trim()}|${company.lowercase().trim()}"
+            "$sourceId|${title.lowercase().trim()}|${company.lowercase().trim()}"
         }
         val bytes = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
         return bytes.take(12).joinToString("") { "%02x".format(it) }
