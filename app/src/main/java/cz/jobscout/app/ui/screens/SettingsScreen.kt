@@ -96,6 +96,8 @@ fun SettingsScreen(
     onSaveCloudApiKey: (CloudAiProvider, String) -> Unit = { _, _ -> },
     onDeleteCloudApiKey: (CloudAiProvider) -> Unit = {},
     onTestCloudConnection: (CloudAiProvider, String?, String?) -> Unit = { _, _, _ -> },
+    localGemmaCrashNote: String? = null,
+    onResetLocalGemmaCrashGuard: () -> Unit = {},
     onApproveParserFix: (String) -> Unit = {},
     onRejectParserFix: (String) -> Unit = {},
     backgroundHealth: BackgroundHealthStatus? = null,
@@ -291,7 +293,9 @@ fun SettingsScreen(
                 cloudTestResults = cloudTestResults,
                 onSaveCloudApiKey = onSaveCloudApiKey,
                 onDeleteCloudApiKey = onDeleteCloudApiKey,
-                onTestCloudConnection = onTestCloudConnection
+                onTestCloudConnection = onTestCloudConnection,
+                localGemmaCrashNote = localGemmaCrashNote,
+                onResetLocalGemmaCrashGuard = onResetLocalGemmaCrashGuard
             )
         }
 

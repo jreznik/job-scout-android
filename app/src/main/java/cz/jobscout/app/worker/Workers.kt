@@ -15,6 +15,7 @@ import cz.jobscout.app.JobScoutApp
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.NetworkDataMode
 import cz.jobscout.app.data.model.NotificationMode
+import kotlinx.coroutines.CancellationException
 import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
@@ -54,13 +55,15 @@ class JobCheckWorker(
                 NotificationHelper.showImmediateMatch(applicationContext, check.newMatchingCount)
             }
             Result.success()
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
             runCatching {
                 val settings = repo.getAppSettings()
                 repo.saveAppSettings(
                     settings.copy(
                         lastBackgroundCheckAt = System.currentTimeMillis(),
-                        lastBackgroundCheckStatus = "Chyba: " + (e.message ?: "neznámá").take(80)
+                        lastBackgroundCheckStatus = "Chyba: " + (t.message ?: t::class.simpleName ?: "neznámá").take(80)
                     )
                 )
             }

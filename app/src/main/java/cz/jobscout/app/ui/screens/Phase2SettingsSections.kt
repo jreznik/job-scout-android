@@ -426,7 +426,9 @@ fun GemmaAiAssistantCard(
     cloudTestResults: Map<CloudAiProvider, ConnectionTestResult> = emptyMap(),
     onSaveCloudApiKey: (CloudAiProvider, String) -> Unit = { _, _ -> },
     onDeleteCloudApiKey: (CloudAiProvider) -> Unit = {},
-    onTestCloudConnection: (CloudAiProvider, String?, String?) -> Unit = { _, _, _ -> }
+    onTestCloudConnection: (CloudAiProvider, String?, String?) -> Unit = { _, _, _ -> },
+    localGemmaCrashNote: String? = null,
+    onResetLocalGemmaCrashGuard: () -> Unit = {}
 ) {
     var selectedCloudTab by remember { mutableStateOf(CloudAiProvider.CLAUDE) }
     var apiKeyInputs by remember { mutableStateOf<Map<CloudAiProvider, String>>(emptyMap()) }
@@ -496,6 +498,32 @@ fun GemmaAiAssistantCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = ScoutColors.InkMuted
                         )
+                    }
+                }
+            }
+
+            if (!localGemmaCrashNote.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ScoutColors.WarnBg,
+                    border = BorderStroke(1.dp, ScoutColors.WarnInk),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Lokální model Gemma 4 byl bezpečnostně pozastaven",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ScoutColors.WarnInk
+                        )
+                        Text(
+                            localGemmaCrashNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkPrimary
+                        )
+                        OutlinedButton(onClick = onResetLocalGemmaCrashGuard) {
+                            Text("Zkusit lokální model znovu")
+                        }
                     }
                 }
             }

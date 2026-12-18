@@ -71,6 +71,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val pendingParserFixes by vm.pendingParserFixes.collectAsStateWithLifecycle()
     val aiUsageSummary by vm.aiUsageSummary.collectAsStateWithLifecycle()
     val activeAiResolution by vm.activeAiResolution.collectAsStateWithLifecycle()
+    val localGemmaCrashNote by vm.localGemmaCrashNote.collectAsStateWithLifecycle()
     val maskedCloudApiKeys by vm.maskedCloudApiKeys.collectAsStateWithLifecycle()
     val cloudTestingProvider by vm.cloudTestingProvider.collectAsStateWithLifecycle()
     val cloudTestResults by vm.cloudTestResults.collectAsStateWithLifecycle()
@@ -248,6 +249,8 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onSaveCloudApiKey = vm::saveCloudApiKey,
                     onDeleteCloudApiKey = vm::deleteCloudApiKey,
                     onTestCloudConnection = vm::testCloudConnection,
+                    localGemmaCrashNote = localGemmaCrashNote,
+                    onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard,
                     onApproveParserFix = vm::approveParserFix,
                     onRejectParserFix = vm::rejectParserFix,
                     backgroundHealth = vm.getBackgroundHealthStatus(appSettings),

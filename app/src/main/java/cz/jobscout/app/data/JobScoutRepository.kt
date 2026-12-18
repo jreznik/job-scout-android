@@ -24,6 +24,8 @@ import cz.jobscout.app.domain.ai.GemmaModelManager
 import cz.jobscout.app.domain.ai.HrJargonReport
 import cz.jobscout.app.domain.ai.LiteRtLmInferenceEngine
 import cz.jobscout.app.domain.ai.MlKitAiCoreInferenceEngine
+import cz.jobscout.app.domain.ai.NativeCrashCircuitBreaker
+import cz.jobscout.app.domain.ai.SharedPrefsNativeCrashStore
 import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.domain.ai.RoutedLlmExtractionFallback
 import cz.jobscout.app.domain.ai.SelfHealingCoordinator
@@ -108,7 +110,8 @@ class JobScoutRepository(context: Context) {
     val cloudAiClient = CloudAiClient(sharedHttpClient)
     private val localGemmaEngine = LiteRtLmInferenceEngine(
         gemmaModelManager = gemmaModelManager,
-        cacheDir = File(appContext.cacheDir, "litertlm-cache")
+        cacheDir = File(appContext.cacheDir, "litertlm-cache"),
+        crashBreaker = NativeCrashCircuitBreaker(SharedPrefsNativeCrashStore.create(appContext))
     )
     private val localAiCoreEngine = MlKitAiCoreInferenceEngine()
 
@@ -562,7 +565,9 @@ class JobScoutRepository(context: Context) {
 
             for (candidate in candidates) {
                 if (checkBudget.remaining() <= 0) break
-                val enriched = AiTaskExecutors.enrichJobRelevance(candidate, config, aiInferenceRouter, checkBudget)
+                val enriched = runCatching {
+                    AiTaskExecutors.enrichJobRelevance(candidate, config, aiInferenceRouter, checkBudget)
+                }.getOrNull()
                 if (enriched != null) {
                     jobDao.upsertAll(listOf(enriched.updatedJob))
                     modelsUsed += enriched.engine.shortLabel
@@ -665,6 +670,12 @@ class JobScoutRepository(context: Context) {
 
     suspend fun resolveActiveAiEngine(settings: AppSettings? = null): ActiveEngineResolution =
         aiInferenceRouter.resolveActiveEngine(settings)
+
+    fun getLocalGemmaCrashNote(): String? = localGemmaEngine.disabledReasonCz()
+
+    fun resetLocalGemmaCrashGuard() {
+        localGemmaEngine.resetCrashBreaker()
+    }
 
     fun saveCloudApiKey(provider: CloudAiProvider, rawKey: String) {
         secureApiKeyStore.saveKey(provider, rawKey)

@@ -96,11 +96,12 @@ class AiInferenceRouter(
 
     private suspend fun resolveGemma(settings: AppSettings): ActiveEngineResolution {
         if (!localGemma.isReady()) {
+            val disabledNote = localGemma.disabledReasonCz()
             return ActiveEngineResolution(
                 engine = AiEngine.RULES,
                 modelId = "",
                 ready = false,
-                statusNoteCz = "Gemma 4 zatím není stažená — probíhá pravidlový režim."
+                statusNoteCz = disabledNote ?: "Gemma 4 zatím není stažená — probíhá pravidlový režim."
             )
         }
         if (!localAllowedByCharging(settings)) {

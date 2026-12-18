@@ -34,6 +34,7 @@ import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.domain.scoring.JobScoringEngine
 import cz.jobscout.app.server.LocalWifiServer
 import cz.jobscout.app.worker.WorkScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
@@ -83,6 +84,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ActiveEngineResolution(AiEngine.RULES, "", false, "Načítám stav AI...")
     )
     val activeAiResolution: StateFlow<ActiveEngineResolution> = _activeAiResolution.asStateFlow()
+
+    private val _localGemmaCrashNote = MutableStateFlow(repo.getLocalGemmaCrashNote())
+    val localGemmaCrashNote: StateFlow<String?> = _localGemmaCrashNote.asStateFlow()
 
     private val _maskedCloudApiKeys = MutableStateFlow(repo.getMaskedCloudApiKeys())
     val maskedCloudApiKeys: StateFlow<Map<CloudAiProvider, String>> = _maskedCloudApiKeys.asStateFlow()
@@ -184,10 +188,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val aiNote = AiProvenance.checkBannerSuffix(res.aiModelsUsed, res.aiAssistedJobs, res.aiContributions)
                 _statusBanner.value = base.trimEnd('.') + " • " + aiNote
-            } catch (e: Exception) {
-                _statusBanner.value = "Chyba při kontrole: " + (e.message ?: "neznámá chyba")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _statusBanner.value = "Chyba při kontrole: " + (t.message ?: t::class.simpleName ?: "neznámá chyba")
             } finally {
                 _isChecking.value = false
+                refreshActiveAiEngine()
             }
         }
     }
@@ -256,6 +263,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshActiveAiEngine(settings: AppSettings? = null) = viewModelScope.launch {
         _installedModel.value = repo.gemmaModelManager.inspectInstalled()
         _activeAiResolution.value = repo.resolveActiveAiEngine(settings)
+        _localGemmaCrashNote.value = repo.getLocalGemmaCrashNote()
+    }
+
+    fun resetLocalGemmaCrashGuard() = viewModelScope.launch {
+        repo.resetLocalGemmaCrashGuard()
+        _localGemmaCrashNote.value = repo.getLocalGemmaCrashNote()
+        _activeAiResolution.value = repo.resolveActiveAiEngine()
+        _statusBanner.value = "Pojistka lokálního modelu byla resetována — Gemma 4 je opět povolena."
     }
 
     fun saveCloudApiKey(provider: CloudAiProvider, rawKey: String) = viewModelScope.launch {

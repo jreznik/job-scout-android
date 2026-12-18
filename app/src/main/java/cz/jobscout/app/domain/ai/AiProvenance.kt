@@ -139,7 +139,8 @@ object AiProvenance {
 
     fun activeEngineLabel(engine: AiEngine, modelDetail: String = ""): String {
         if (!engine.isModel) return "Jen pravidla (AI neaktivní)"
-        val detail = modelDetail.ifBlank { engine.runtimeLabel }
+        val detail = modelDetail.trim().ifBlank { engine.runtimeLabel }
+        if (detail.equals(engine.shortLabel, ignoreCase = true) || detail.startsWith(engine.shortLabel + " ", ignoreCase = true) || detail.startsWith(engine.shortLabel + "(", ignoreCase = true)) return detail
         return engine.shortLabel + (if (detail.isNotBlank()) " ($detail)" else "")
     }
 
