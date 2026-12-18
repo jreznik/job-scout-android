@@ -2,33 +2,47 @@ package cz.jobscout.app.data
 
 import android.content.Context
 import cz.jobscout.app.data.db.AppDatabase
+import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.JobListingEntity
+import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.PortalStateEntity
-import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.db.SettingsEntity
+import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.data.model.SearchProfile
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import cz.jobscout.app.domain.ai.GemmaModelManager
+import cz.jobscout.app.domain.ai.SelfHealingCoordinator
+import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetchSummary
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetcher
 import cz.jobscout.app.domain.fetcher.ParsedJobListing
 import cz.jobscout.app.domain.fetcher.PortalFetchSummary
 import cz.jobscout.app.domain.fetcher.PortalFetcher
+import cz.jobscout.app.domain.filter.JobFilterEngine
+import cz.jobscout.app.domain.filter.RawJobCandidate
 import cz.jobscout.app.domain.health.SourceHealthManager
+import cz.jobscout.app.domain.network.AndroidNetworkStateProvider
+import cz.jobscout.app.domain.network.DataUsageInterceptor
+import cz.jobscout.app.domain.network.FetchSourceKind
+import cz.jobscout.app.domain.network.NetworkFetchDecision
+import cz.jobscout.app.domain.network.NetworkPolicyManager
+import cz.jobscout.app.domain.network.RoomDataUsageRecorder
 import cz.jobscout.app.domain.packs.AndroidPackAssetProvider
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.domain.packs.PortalPackRepository
 import cz.jobscout.app.domain.packs.PortalsPack
-import java.io.File
-import cz.jobscout.app.domain.filter.JobFilterEngine
-import cz.jobscout.app.domain.filter.RawJobCandidate
+import cz.jobscout.app.domain.scoring.JobScoringEngine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 data class CheckRunResult(
     val checkedPortals: Int,
@@ -40,17 +54,51 @@ data class CheckRunResult(
 )
 
 class JobScoutRepository(context: Context) {
-    private val db = AppDatabase.getInstance(context)
+    private val appContext = context.applicationContext
+    private val db = AppDatabase.getInstance(appContext)
     private val jobDao = db.jobListingDao()
     private val portalDao = db.portalStateDao()
     private val sourceHealthDao = db.sourceHealthDao()
+    private val dataUsageDao = db.dataUsageDao()
+    private val pendingFixDao = db.pendingParserFixDao()
     private val settingsDao = db.settingsDao()
+
     val packRepository = PortalPackRepository(
-        assetProvider = AndroidPackAssetProvider(context.applicationContext),
-        storageDir = File(context.applicationContext.filesDir, "portal-packs")
+        assetProvider = AndroidPackAssetProvider(appContext),
+        storageDir = File(appContext.filesDir, "portal-packs")
     )
-    private val fetcher = PortalFetcher(portalDao, sourceHealthDao)
-    private val directCompanyFetcher = DirectCompanyFetcher(sourceHealthDao)
+    val gemmaModelManager = GemmaModelManager(appContext)
+    val selfHealingCoordinator = SelfHealingCoordinator(pendingFixDao)
+    private val networkStateProvider = AndroidNetworkStateProvider(appContext)
+
+    private val sharedHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .addInterceptor(
+            DataUsageInterceptor(
+                recorder = RoomDataUsageRecorder(dataUsageDao),
+                networkStateProvider = networkStateProvider
+            )
+        )
+        .build()
+
+    private val fetcher = PortalFetcher(
+        portalStateDao = portalDao,
+        sourceHealthDao = sourceHealthDao,
+        client = sharedHttpClient,
+        onLayoutDrift = { sourceId, sourceName, baseUrl, html ->
+            selfHealingCoordinator.analyzeAndQueueProposal(sourceId, sourceName, baseUrl, html)
+        }
+    )
+
+    private val directCompanyFetcher = DirectCompanyFetcher(
+        sourceHealthDao = sourceHealthDao,
+        client = sharedHttpClient,
+        onLayoutDrift = { sourceId, sourceName, baseUrl, html ->
+            selfHealingCoordinator.analyzeAndQueueProposal(sourceId, sourceName, baseUrl, html)
+        }
+    )
 
     companion object {
         private const val KEY_FILTER_CONFIG = "filter_config"
@@ -76,13 +124,11 @@ class JobScoutRepository(context: Context) {
 
     private suspend fun persistProfiles(state: ProfileState, reEvaluate: Boolean = true) {
         settingsDao.put(SettingsEntity(KEY_SEARCH_PROFILES, state.serialize()))
-        // mirror of the active profile for backward compatibility with v0.1 readers
         settingsDao.put(SettingsEntity(KEY_FILTER_CONFIG, state.activeConfig.serialize()))
         profileStateFlow.value = state
         if (reEvaluate) reEvaluateStoredJobs(state.activeConfig)
     }
 
-    /** Emits null until the persisted profiles have been loaded. */
     fun observeProfileState(): Flow<ProfileState?> = profileStateFlow
 
     suspend fun getProfileState(): ProfileState = loadProfiles()
@@ -97,7 +143,6 @@ class JobScoutRepository(context: Context) {
         }
     }
 
-    /** Wizard "Uložit": ALWAYS creates a new profile and activates it. */
     suspend fun createProfile(name: String, config: FilterConfig): SearchProfile {
         val state = mutateProfiles { it.addProfile(name, config) }
         return state.activeProfile!!
@@ -123,7 +168,6 @@ class JobScoutRepository(context: Context) {
         mutateProfiles { it.delete(id) }
     }
 
-    /** First-run wizard skipped: keep defaults as one profile so the app is usable. */
     suspend fun skipWizard() {
         mutateProfiles {
             if (it.profiles.isEmpty()) it.addProfile("Moje hledání", FilterConfig.defaults()) else it.completeWizard()
@@ -144,6 +188,8 @@ class JobScoutRepository(context: Context) {
     fun observeMatchingJobs(): Flow<List<JobListingEntity>> = jobDao.observeMatchingJobs()
     fun observeFavorites(): Flow<List<JobListingEntity>> = jobDao.observeFavorites()
     fun observePortals(): Flow<List<PortalStateEntity>> = portalDao.observeAll()
+    fun observeDataUsage(): Flow<List<DataUsageEntity>> = dataUsageDao.observeAll()
+    fun observePendingParserFixes(): Flow<List<PendingParserFixEntity>> = pendingFixDao.observePending()
 
     fun observeFilterConfig(): Flow<FilterConfig> =
         profileStateFlow.map { (it ?: ProfileState()).activeConfig }
@@ -160,12 +206,10 @@ class JobScoutRepository(context: Context) {
     suspend fun getFavoritesSync(): List<JobListingEntity> = jobDao.getFavoritesSync()
     suspend fun countUnreadMatching(): Int = jobDao.countUnreadMatching()
 
-    /** Saves into the ACTIVE profile only (other profiles stay untouched). */
     suspend fun saveFilterConfig(config: FilterConfig) {
         mutateProfiles { it.updateActiveConfig(config) }
     }
 
-    /** Restores the optional friend preset in the active profile. */
     suspend fun resetFilterConfigToDefaults(): FilterConfig {
         val defaults = FilterConfig.defaults()
         saveFilterConfig(defaults)
@@ -174,6 +218,24 @@ class JobScoutRepository(context: Context) {
 
     suspend fun saveAppSettings(settings: AppSettings) {
         settingsDao.put(SettingsEntity(KEY_APP_SETTINGS, settings.serialize()))
+    }
+
+    suspend fun markAboutShown() {
+        val current = getAppSettings()
+        if (!current.hasShownAboutOnFirstLaunch) {
+            saveAppSettings(current.copy(hasShownAboutOnFirstLaunch = true))
+        }
+    }
+
+    suspend fun clearDataUsage() {
+        dataUsageDao.clearAll()
+    }
+
+    suspend fun approveParserFix(fixId: String): PendingParserFixEntity? =
+        selfHealingCoordinator.approveFix(fixId)
+
+    suspend fun rejectParserFix(fixId: String) {
+        selfHealingCoordinator.rejectFix(fixId)
     }
 
     suspend fun setPortalEnabled(portalId: String, enabled: Boolean) {
@@ -223,26 +285,46 @@ class JobScoutRepository(context: Context) {
         }
     }
 
-
     suspend fun markPortalLoggedIn(portalId: String) {
         portalDao.setLoggedInHint(portalId, true)
     }
 
+    /** Unified group actions: updating favorite/hidden/read/note updates the entire dedup group. */
     suspend fun toggleFavorite(id: String) {
         val item = jobDao.getById(id) ?: return
-        jobDao.setFavorite(id, !item.isFavorite)
+        val nextFav = !item.isFavorite
+        if (item.dedupGroupKey.isNotBlank()) {
+            jobDao.setFavoriteByGroup(item.dedupGroupKey, nextFav)
+        } else {
+            jobDao.setFavorite(id, nextFav)
+        }
     }
 
     suspend fun setFavorite(id: String, fav: Boolean) {
-        jobDao.setFavorite(id, fav)
+        val item = jobDao.getById(id)
+        if (item != null && item.dedupGroupKey.isNotBlank()) {
+            jobDao.setFavoriteByGroup(item.dedupGroupKey, fav)
+        } else {
+            jobDao.setFavorite(id, fav)
+        }
     }
 
     suspend fun updateNote(id: String, note: String) {
-        jobDao.updateNote(id, note)
+        val item = jobDao.getById(id)
+        if (item != null && item.dedupGroupKey.isNotBlank()) {
+            jobDao.updateNoteByGroup(item.dedupGroupKey, note)
+        } else {
+            jobDao.updateNote(id, note)
+        }
     }
 
     suspend fun hideJob(id: String) {
-        jobDao.hideJob(id)
+        val item = jobDao.getById(id)
+        if (item != null && item.dedupGroupKey.isNotBlank()) {
+            jobDao.hideByGroup(item.dedupGroupKey)
+        } else {
+            jobDao.hideJob(id)
+        }
     }
 
     suspend fun blacklistCompany(company: String) {
@@ -256,7 +338,12 @@ class JobScoutRepository(context: Context) {
     }
 
     suspend fun markRead(id: String) {
-        jobDao.markRead(id)
+        val item = jobDao.getById(id)
+        if (item != null && item.dedupGroupKey.isNotBlank()) {
+            jobDao.markReadByGroup(item.dedupGroupKey)
+        } else {
+            jobDao.markRead(id)
+        }
     }
 
     suspend fun markAllMatchingRead() {
@@ -266,7 +353,14 @@ class JobScoutRepository(context: Context) {
     private suspend fun reEvaluateStoredJobs(config: FilterConfig) {
         val all = jobDao.getAllSync()
         if (all.isEmpty()) return
-        val updated = all.map { job ->
+        val deduped = JobDeduplicator.deduplicate(all)
+        val keptIds = deduped.map { it.id }.toSet()
+        val obsoleteIds = all.map { it.id }.filter { it !in keptIds }
+        if (obsoleteIds.isNotEmpty()) {
+            jobDao.deleteByIds(obsoleteIds)
+        }
+        val now = System.currentTimeMillis()
+        val updated = deduped.map { job ->
             val eval = JobFilterEngine.evaluate(
                 RawJobCandidate(
                     title = job.title,
@@ -277,21 +371,23 @@ class JobScoutRepository(context: Context) {
                 ),
                 config
             )
-            job.copy(
+            val enriched = job.copy(
                 hasHomeOffice = eval.hasHomeOffice,
                 salaryMin = eval.salaryMin,
                 salaryMax = eval.salaryMax,
                 matchesFilters = eval.matches,
                 filterReasons = eval.rejectionReasons.joinToString("; ")
             )
+            val scoreRes = JobScoringEngine.score(enriched, config, now)
+            enriched.copy(
+                matchesFilters = enriched.matchesFilters && !scoreRes.dealBreakerTriggered,
+                matchScore = scoreRes.score,
+                scoreReasons = scoreRes.reasons.joinToString("|")
+            )
         }
         jobDao.upsertAll(updated)
     }
 
-    /**
-     * Checks all enabled portals AND enabled direct company career pages sequentially,
-     * honoring anti-blocking protection, versioned portal packs, and configurable per-source cooldowns.
-     */
     suspend fun runCheckNow(respectWaitDelay: Boolean = true): CheckRunResult {
         ensureInitialized()
         val config = getFilterConfig()
@@ -301,11 +397,22 @@ class JobScoutRepository(context: Context) {
         val enabledPortals = PortalId.entries.filter { states[it.id]?.enabled ?: it.defaultEnabled }
         val portalPackById = getPortalsPack()?.portals?.associateBy { it.id }.orEmpty()
 
+        val isOnWifi = networkStateProvider.isOnWifi()
+        val since30d = DataUsageInterceptor.dayEpoch(System.currentTimeMillis()) - 30L
         val summaries = mutableListOf<PortalFetchSummary>()
         var totalFetched = 0
         var newMatching = 0
 
         for (portal in enabledPortals) {
+            val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
+            when (val netDecision = NetworkPolicyManager.canFetch(FetchSourceKind.CLASSIC_PORTAL, isOnWifi, settings, mobileUsed)) {
+                is NetworkFetchDecision.Skip -> {
+                    summaries += PortalFetchSummary(portal, 0, skippedReason = netDecision.reasonCz)
+                    continue
+                }
+                NetworkFetchDecision.Allow -> Unit
+            }
+
             val (parsedList, summary) = fetcher.fetchPortal(
                 portal = portal,
                 respectWaitDelay = respectWaitDelay,
@@ -317,7 +424,6 @@ class JobScoutRepository(context: Context) {
             newMatching += persistParsedListings(parsedList, config)
         }
 
-        // Direct company career pages selected in the active SearchProfile
         val directSummaries = mutableListOf<DirectCompanyFetchSummary>()
         val directPack = getDirectCompaniesPack()
         val selectedCompanies = directPack?.resolveSelectedCompanies(
@@ -326,6 +432,15 @@ class JobScoutRepository(context: Context) {
         ).orEmpty()
 
         for (company in selectedCompanies) {
+            val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
+            when (val netDecision = NetworkPolicyManager.canFetch(FetchSourceKind.DIRECT_COMPANY, isOnWifi, settings, mobileUsed)) {
+                is NetworkFetchDecision.Skip -> {
+                    directSummaries += DirectCompanyFetchSummary(company.id, company.name, 0, skippedReason = netDecision.reasonCz)
+                    continue
+                }
+                NetworkFetchDecision.Allow -> Unit
+            }
+
             val (parsedList, summary) = directCompanyFetcher.fetchCompany(
                 company = company,
                 cooldownOption = cooldownOption
@@ -349,10 +464,14 @@ class JobScoutRepository(context: Context) {
         parsedList: List<ParsedJobListing>,
         config: FilterConfig
     ): Int {
-        var newMatching = 0
-        val toSave = mutableListOf<JobListingEntity>()
-        for (item in parsedList) {
-            val existing = jobDao.getById(item.id)
+        if (parsedList.isEmpty()) return 0
+        val existingAll = jobDao.getAllSync()
+        val existingById = existingAll.associateBy { it.id }
+        val existingGroupKeys = existingAll.mapNotNull { it.dedupGroupKey.takeIf(String::isNotBlank) }.toSet()
+        val now = System.currentTimeMillis()
+
+        val incomingEntities = parsedList.map { item ->
+            val existing = existingById[item.id]
             val eval = JobFilterEngine.evaluate(
                 RawJobCandidate(
                     title = item.title,
@@ -363,12 +482,10 @@ class JobScoutRepository(context: Context) {
                 ),
                 config
             )
-            if (existing == null && eval.matches) {
-                newMatching++
-            }
-            toSave += JobListingEntity(
+            val sourceId = item.sourceId.ifBlank { item.portalId.id }
+            val entity = JobListingEntity(
                 id = item.id,
-                portalId = item.sourceId.ifBlank { item.portalId.id },
+                portalId = sourceId,
                 title = item.title,
                 company = item.company,
                 location = item.location,
@@ -384,13 +501,35 @@ class JobScoutRepository(context: Context) {
                 isHidden = existing?.isHidden ?: false,
                 isRead = existing?.isRead ?: false,
                 userNote = existing?.userNote ?: "",
-                fetchedAt = existing?.fetchedAt ?: System.currentTimeMillis(),
-                publishedText = item.publishedText
+                fetchedAt = existing?.fetchedAt ?: now,
+                publishedText = item.publishedText,
+                isDirectEmployer = (item.isDirectEmployerHint == true) || sourceId.startsWith("company:")
+            )
+            val scoreRes = JobScoringEngine.score(entity, config, now)
+            entity.copy(
+                matchesFilters = entity.matchesFilters && !scoreRes.dealBreakerTriggered,
+                matchScore = scoreRes.score,
+                scoreReasons = scoreRes.reasons.joinToString("|")
             )
         }
-        if (toSave.isNotEmpty()) {
-            jobDao.upsertAll(toSave)
+
+        val combined = existingAll + incomingEntities
+        val merged = JobDeduplicator.deduplicate(combined).map { item ->
+            val scoreRes = JobScoringEngine.score(item, config, now)
+            item.copy(
+                matchesFilters = item.matchesFilters && !scoreRes.dealBreakerTriggered,
+                matchScore = scoreRes.score,
+                scoreReasons = scoreRes.reasons.joinToString("|")
+            )
         }
-        return newMatching
+
+        val keptIds = merged.map { it.id }.toSet()
+        val obsoleteIds = existingAll.map { it.id }.filter { it !in keptIds }
+        if (obsoleteIds.isNotEmpty()) {
+            jobDao.deleteByIds(obsoleteIds)
+        }
+        jobDao.upsertAll(merged)
+
+        return merged.count { it.matchesFilters && !it.isHidden && it.dedupGroupKey !in existingGroupKeys && existingById[it.id] == null }
     }
 }
