@@ -10,6 +10,7 @@ import cz.jobscout.app.domain.antiblock.AntiBlockPolicy
 import cz.jobscout.app.domain.antiblock.FetchDecision
 import cz.jobscout.app.domain.health.SourceHealthManager
 import cz.jobscout.app.domain.health.SourceSkipDecision
+import cz.jobscout.app.domain.network.DataUsageInterceptor
 import cz.jobscout.app.domain.packs.PortalSourceConfig
 import cz.jobscout.app.domain.pipeline.PipelineRequest
 import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
@@ -25,6 +26,7 @@ data class PortalFetchSummary(
     val fetchedCount: Int,
     val skippedReason: String? = null,
     val blocked: Boolean = false,
+    val notModified304: Boolean = false,
     val failureReason: ParseFailureReason = ParseFailureReason.NONE
 )
 
@@ -32,18 +34,18 @@ class PortalFetcher(
     private val portalStateDao: PortalStateDao,
     private val sourceHealthDao: SourceHealthDao? = null,
     private val policy: AntiBlockPolicy = AntiBlockPolicy(),
-    private val pipeline: ResilientParsingPipeline = ResilientParsingPipeline()
-) {
+    private val pipeline: ResilientParsingPipeline = ResilientParsingPipeline(),
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
-        .build()
-
+        .build(),
+    private val onLayoutDrift: (suspend (sourceId: String, sourceName: String, baseUrl: String, html: String) -> Unit)? = null
+) {
     /**
      * Fetches a single portal strictly sequentially, reusing WebView CookieManager cookies,
-     * honoring AntiBlockPolicy + SourceHealthManager cooldowns, and parsing through the
-     * 3-tier ResilientParsingPipeline.
+     * honoring AntiBlockPolicy + SourceHealthManager cooldowns, conditional HTTP 304 caching,
+     * and parsing through the 3-tier ResilientParsingPipeline.
      */
     suspend fun fetchPortal(
         portal: PortalId,
@@ -91,6 +93,7 @@ class PortalFetcher(
                 val collected = mutableListOf<ParsedJobListing>()
                 var workingState = currentState
                 var workingHealth = existingHealth
+                var any304 = false
                 val searchUrls = packConfig?.searchUrls?.takeIf { it.isNotEmpty() } ?: portal.searchUrls
                 val selectorRules = packConfig?.selectorRules ?: PortalHtmlParser.defaultRulesFor(portal)
 
@@ -110,10 +113,22 @@ class PortalFetcher(
 
                     val reqBuilder = Request.Builder()
                         .url(searchUrl)
+                        .header(DataUsageInterceptor.HEADER_SOURCE_ID, portal.id)
+                        .header(DataUsageInterceptor.HEADER_SOURCE_NAME, portal.displayName)
                         .header("User-Agent", decision.userAgent)
                         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                         .header("Accept-Language", "cs-CZ,cs;q=0.9,en-US;q=0.8,en;q=0.7")
                         .header("Upgrade-Insecure-Requests", "1")
+
+                    // Conditional HTTP headers to save battery & data (304 Not Modified)
+                    if (index == 0) {
+                        workingHealth?.etag?.takeIf { it.isNotBlank() }?.let {
+                            reqBuilder.header("If-None-Match", it)
+                        }
+                        workingHealth?.lastModifiedHeader?.takeIf { it.isNotBlank() }?.let {
+                            reqBuilder.header("If-Modified-Since", it)
+                        }
+                    }
 
                     if (!cookies.isNullOrBlank()) {
                         reqBuilder.header("Cookie", cookies)
@@ -122,9 +137,34 @@ class PortalFetcher(
                     try {
                         client.newCall(reqBuilder.build()).execute().use { response ->
                             val code = response.code
-                            val body = response.body?.string().orEmpty()
                             val reqNow = System.currentTimeMillis()
+                            val respEtag = response.header("ETag").orEmpty()
+                            val respLastMod = response.header("Last-Modified").orEmpty()
 
+                            if (code == 304) {
+                                any304 = true
+                                workingState = policy.recordSuccess(workingState, reqNow, collected.size)
+                                    .copy(lastStatusMessage = "Beze změny (HTTP 304 — ušetřena data)")
+                                portalStateDao.upsert(workingState)
+                                val nextHealth = SourceHealthManager.recordSuccess(
+                                    existing = workingHealth,
+                                    sourceId = portal.id,
+                                    sourceName = portal.displayName,
+                                    sourceType = "portal",
+                                    parserVersion = parserVersion,
+                                    extractedCount = workingHealth?.lastExtractedCount ?: 0,
+                                    tierUsed = ParseTier.TIER1_STRUCTURED,
+                                    nowMs = reqNow
+                                ).copy(
+                                    etag = respEtag.ifBlank { workingHealth?.etag.orEmpty() },
+                                    lastModifiedHeader = respLastMod.ifBlank { workingHealth?.lastModifiedHeader.orEmpty() }
+                                )
+                                workingHealth = nextHealth
+                                sourceHealthDao?.upsert(nextHealth)
+                                return@use
+                            }
+
+                            val body = response.body?.string().orEmpty()
                             val parseRes = pipeline.execute(
                                 PipelineRequest(
                                     sourceId = portal.id,
@@ -151,6 +191,10 @@ class PortalFetcher(
                                 )
                                 workingHealth = nextHealth
                                 sourceHealthDao?.upsert(nextHealth)
+
+                                if (parseRes.failureReason == ParseFailureReason.LAYOUT_DRIFT && code in 200..299 && body.isNotBlank()) {
+                                    runCatching { onLayoutDrift?.invoke(portal.id, portal.displayName, searchUrl, body) }
+                                }
 
                                 if (parseRes.failureReason.isHardBlock) {
                                     workingState = policy.recordBlock(workingState, reqNow, code)
@@ -184,6 +228,9 @@ class PortalFetcher(
                                     extractedCount = parseRes.listings.size,
                                     tierUsed = parseRes.tierUsed,
                                     nowMs = reqNow
+                                ).copy(
+                                    etag = respEtag.ifBlank { workingHealth?.etag.orEmpty() },
+                                    lastModifiedHeader = respLastMod.ifBlank { workingHealth?.lastModifiedHeader.orEmpty() }
                                 )
                                 workingHealth = nextHealth
                                 sourceHealthDao?.upsert(nextHealth)
@@ -202,7 +249,7 @@ class PortalFetcher(
                             sourceType = "portal",
                             parserVersion = parserVersion,
                             reason = ParseFailureReason.NETWORK,
-                            errorMessage = "Chyba připojení: ${msg.take(100)}",
+                            errorMessage = "Chyba připojení: " + msg.take(100),
                             cooldownOption = cooldownOption,
                             nowMs = reqNow
                         )
@@ -214,7 +261,8 @@ class PortalFetcher(
 
                 return@withContext collected to PortalFetchSummary(
                     portal = portal,
-                    fetchedCount = collected.size
+                    fetchedCount = collected.size,
+                    notModified304 = any304
                 )
             }
         }

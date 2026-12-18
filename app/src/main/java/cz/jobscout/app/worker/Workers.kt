@@ -8,10 +8,12 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import cz.jobscout.app.data.JobScoutRepository
+import cz.jobscout.app.JobScoutApp
 import cz.jobscout.app.data.model.AppSettings
+import cz.jobscout.app.data.model.NetworkDataMode
 import cz.jobscout.app.data.model.NotificationMode
 import java.time.Duration
 import java.time.LocalDateTime
@@ -23,15 +25,34 @@ class JobCheckWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val repo = JobScoutRepository(applicationContext)
+        val app = applicationContext as? JobScoutApp ?: return Result.success()
+        val repo = app.repository
         return try {
+            val check = repo.runCheckNow(respectWaitDelay = true)
             val settings = repo.getAppSettings()
-            val result = repo.runCheckNow(respectWaitDelay = true)
-            if (settings.notificationMode == NotificationMode.IMMEDIATE && result.newMatchingCount > 0) {
-                NotificationHelper.showImmediateMatch(applicationContext, result.newMatchingCount)
+            val statusMsg = "OK — zkontrolováno " + check.checkedPortals + " portálů" +
+                (if (check.checkedDirectCompanies > 0) " + " + check.checkedDirectCompanies + " firem" else "") +
+                ", nových shod: " + check.newMatchingCount
+            repo.saveAppSettings(
+                settings.copy(
+                    lastBackgroundCheckAt = System.currentTimeMillis(),
+                    lastBackgroundCheckStatus = statusMsg
+                )
+            )
+            if (settings.notificationMode == NotificationMode.IMMEDIATE && check.newMatchingCount > 0) {
+                NotificationHelper.showImmediateMatch(applicationContext, check.newMatchingCount)
             }
             Result.success()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            runCatching {
+                val settings = repo.getAppSettings()
+                repo.saveAppSettings(
+                    settings.copy(
+                        lastBackgroundCheckAt = System.currentTimeMillis(),
+                        lastBackgroundCheckStatus = "Chyba: " + (e.message ?: "neznámá").take(80)
+                    )
+                )
+            }
             Result.retry()
         }
     }
@@ -43,13 +64,12 @@ class DailySummaryWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val repo = JobScoutRepository(applicationContext)
+        val app = applicationContext as? JobScoutApp ?: return Result.success()
+        val repo = app.repository
         val settings = repo.getAppSettings()
         if (settings.notificationMode == NotificationMode.DAILY_SUMMARY) {
             val unread = repo.countUnreadMatching()
-            if (unread > 0) {
-                NotificationHelper.showDailySummary(applicationContext, unread)
-            }
+            NotificationHelper.showDailySummary(applicationContext, unread)
             WorkScheduler.scheduleDailySummary(applicationContext, settings)
         }
         return Result.success()
@@ -57,19 +77,26 @@ class DailySummaryWorker(
 }
 
 object WorkScheduler {
-    private const val WORK_PERIODIC_CHECK = "jobscout_periodic_check"
-    private const val WORK_DAILY_SUMMARY = "jobscout_daily_summary"
+    const val WORK_PERIODIC_CHECK = "jobscout_periodic_check"
+    const val WORK_DAILY_SUMMARY = "jobscout_daily_summary"
 
     fun applySettings(context: Context, settings: AppSettings) {
         schedulePeriodicCheck(context, settings)
         scheduleDailySummary(context, settings)
     }
 
+    /**
+     * Battery-first coalesced periodic batch worker (no per-source wake-ups):
+     * enforces RequiresBatteryNotLow(true) and NetworkType.UNMETERED when WIFI_ONLY.
+     */
     fun schedulePeriodicCheck(context: Context, settings: AppSettings) {
+        val requiredNetwork = when (settings.effectiveNetworkMode) {
+            NetworkDataMode.WIFI_ONLY -> NetworkType.UNMETERED
+            NetworkDataMode.HYBRID, NetworkDataMode.WIFI_AND_MOBILE -> NetworkType.CONNECTED
+        }
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(
-                if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
-            )
+            .setRequiredNetworkType(requiredNetwork)
+            .setRequiresBatteryNotLow(true)
             .build()
 
         val intervalHours = settings.checkIntervalHours.toLong().coerceAtLeast(1L)
@@ -83,6 +110,13 @@ object WorkScheduler {
             request
         )
     }
+
+    fun isPeriodicCheckScheduled(context: Context): Boolean = runCatching {
+        val infos = WorkManager.getInstance(context)
+            .getWorkInfosForUniqueWork(WORK_PERIODIC_CHECK)
+            .get(1500, TimeUnit.MILLISECONDS)
+        infos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+    }.getOrDefault(false)
 
     fun scheduleDailySummary(context: Context, settings: AppSettings) {
         val wm = WorkManager.getInstance(context)

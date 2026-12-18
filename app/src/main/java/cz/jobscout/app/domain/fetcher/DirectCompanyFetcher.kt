@@ -6,6 +6,7 @@ import cz.jobscout.app.data.model.SourceCooldownOption
 import cz.jobscout.app.domain.antiblock.AntiBlockPolicy
 import cz.jobscout.app.domain.health.SourceHealthManager
 import cz.jobscout.app.domain.health.SourceSkipDecision
+import cz.jobscout.app.domain.network.DataUsageInterceptor
 import cz.jobscout.app.domain.packs.DirectCompanySource
 import cz.jobscout.app.domain.pipeline.PipelineRequest
 import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
@@ -21,72 +22,116 @@ data class DirectCompanyFetchSummary(
     val companyName: String,
     val fetchedCount: Int,
     val skippedReason: String? = null,
+    val notModified304: Boolean = false,
     val failureReason: ParseFailureReason = ParseFailureReason.NONE
 )
 
+private data class HttpGetResult(
+    val code: Int,
+    val body: String,
+    val etag: String,
+    val lastModified: String
+)
+
 /**
- * Fetches job listings directly from company career pages defined in direct-companies-cz.json.
- * Uses ResilientParsingPipeline (Tier 1 APIs / Sitemaps + JSON-LD -> Tier 2 CSS -> Tier 3 LLM)
- * and tracks per-source health + configurable cooldowns in SourceHealthDao.
+ * Fetches job listings directly from a company career page defined in direct-companies-cz.json,
+ * honoring per-source health cooldowns, conditional HTTP 304 caching, data telemetry,
+ * and the 3-tier ResilientParsingPipeline.
  */
 class DirectCompanyFetcher(
     private val sourceHealthDao: SourceHealthDao,
-    private val pipeline: ResilientParsingPipeline = ResilientParsingPipeline()
-) {
+    private val pipeline: ResilientParsingPipeline = ResilientParsingPipeline(),
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
-        .build()
-
+        .build(),
+    private val onLayoutDrift: (suspend (sourceId: String, sourceName: String, baseUrl: String, html: String) -> Unit)? = null
+) {
     suspend fun fetchCompany(
         company: DirectCompanySource,
         cooldownOption: SourceCooldownOption = SourceCooldownOption.HOURS_24,
-        maxSitemapDetails: Int = 8
+        maxSitemapDetails: Int = 15
     ): Pair<List<ParsedJobListing>, DirectCompanyFetchSummary> = withContext(Dispatchers.IO) {
-        val sourceId = "company:${company.id}"
+        val sourceId = "company:" + company.id
         val now = System.currentTimeMillis()
         val existingHealth = sourceHealthDao.getById(sourceId)
 
-        if (!company.enabled) {
-            return@withContext emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(
-                companyId = company.id,
-                companyName = company.name,
-                fetchedCount = 0,
-                skippedReason = "Zdroj je v balíčku dočasně vypnutý (${company.verification})"
-            )
-        }
-
-        when (val skip = SourceHealthManager.shouldSkipSource(existingHealth, now)) {
+        when (val decision = SourceHealthManager.shouldSkipSource(existingHealth, now)) {
             is SourceSkipDecision.Skip -> {
                 return@withContext emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(
                     companyId = company.id,
                     companyName = company.name,
                     fetchedCount = 0,
-                    skippedReason = skip.reasonCz
+                    skippedReason = decision.reasonCz
                 )
             }
             SourceSkipDecision.Allow -> Unit
         }
 
+        if (company.adapterType == "webview_teamio" || company.adapterType == "webview_spa") {
+            return@withContext emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(
+                companyId = company.id,
+                companyName = company.name,
+                fetchedCount = 0,
+                skippedReason = "Vyžaduje JS vykreslení — otevřete v prohlížeči aplikace"
+            )
+        }
+
         try {
             if (company.adapterType == "sitemap_jsonld") {
-                return@withContext fetchViaSitemapJsonLd(company, sourceId, existingHealth, cooldownOption, maxSitemapDetails)
+                return@withContext fetchViaSitemapJsonLd(
+                    company = company,
+                    sourceId = sourceId,
+                    existingHealth = existingHealth,
+                    cooldownOption = cooldownOption,
+                    maxSitemapDetails = maxSitemapDetails
+                )
             }
 
-            val targetUrl = company.listUrl.ifBlank { company.careersUrl }
-            val (code, body) = executeGet(targetUrl, acceptJson = company.adapterType in setOf("smartrecruiters", "ashby", "json_fragment"))
+            val targetUrl = company.adapterConfig["apiUrl"] ?: company.listUrl
+            val resp = executeGet(
+                url = targetUrl,
+                sourceId = sourceId,
+                sourceName = company.name,
+                acceptJson = company.adapterType.endsWith("_api"),
+                etag = existingHealth?.etag.orEmpty(),
+                lastModified = existingHealth?.lastModifiedHeader.orEmpty()
+            )
             val reqNow = System.currentTimeMillis()
+
+            if (resp.code == 304) {
+                val nextHealth = SourceHealthManager.recordSuccess(
+                    existing = existingHealth,
+                    sourceId = sourceId,
+                    sourceName = company.name,
+                    sourceType = "direct_company",
+                    parserVersion = company.parserVersion,
+                    extractedCount = existingHealth?.lastExtractedCount ?: 0,
+                    tierUsed = ParseTier.TIER1_STRUCTURED,
+                    nowMs = reqNow
+                ).copy(
+                    etag = resp.etag.ifBlank { existingHealth?.etag.orEmpty() },
+                    lastModifiedHeader = resp.lastModified.ifBlank { existingHealth?.lastModifiedHeader.orEmpty() }
+                )
+                sourceHealthDao.upsert(nextHealth)
+                return@withContext emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(
+                    companyId = company.id,
+                    companyName = company.name,
+                    fetchedCount = 0,
+                    skippedReason = "Beze změny (HTTP 304)",
+                    notModified304 = true
+                )
+            }
 
             val parseRes = pipeline.execute(
                 PipelineRequest(
                     sourceId = sourceId,
                     portalId = PortalId.JOBS_CZ,
                     baseUrl = targetUrl,
-                    rawBody = body,
-                    httpStatus = code,
+                    rawBody = resp.body,
+                    httpStatus = resp.code,
                     adapterType = company.adapterType,
-                    selectorRules = company.selectorRules,
                     defaultCompany = company.name,
                     directEmployer = company.directEmployer,
                     countryFilter = company.adapterConfig["countryFilter"] ?: "Czech"
@@ -106,6 +151,9 @@ class DirectCompanyFetcher(
                     nowMs = reqNow
                 )
                 sourceHealthDao.upsert(nextHealth)
+                if (parseRes.failureReason == ParseFailureReason.LAYOUT_DRIFT && resp.code in 200..299 && resp.body.isNotBlank()) {
+                    runCatching { onLayoutDrift?.invoke(sourceId, company.name, targetUrl, resp.body) }
+                }
                 return@withContext emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(
                     companyId = company.id,
                     companyName = company.name,
@@ -124,6 +172,9 @@ class DirectCompanyFetcher(
                 extractedCount = parseRes.listings.size,
                 tierUsed = parseRes.tierUsed,
                 nowMs = reqNow
+            ).copy(
+                etag = resp.etag.ifBlank { existingHealth?.etag.orEmpty() },
+                lastModifiedHeader = resp.lastModified.ifBlank { existingHealth?.lastModifiedHeader.orEmpty() }
             )
             sourceHealthDao.upsert(nextHealth)
             return@withContext parseRes.listings to DirectCompanyFetchSummary(
@@ -133,7 +184,7 @@ class DirectCompanyFetcher(
             )
         } catch (e: Exception) {
             val reqNow = System.currentTimeMillis()
-            val msg = "Chyba připojení: ${(e.message ?: "neznámá chyba").take(100)}"
+            val msg = "Chyba připojení: " + (e.message ?: "neznámá chyba").take(100)
             val nextHealth = SourceHealthManager.recordFailure(
                 existing = existingHealth,
                 sourceId = sourceId,
@@ -165,10 +216,38 @@ class DirectCompanyFetcher(
     ): Pair<List<ParsedJobListing>, DirectCompanyFetchSummary> {
         val sitemapUrl = company.adapterConfig["sitemapUrl"] ?: company.listUrl
         val urlFilter = company.adapterConfig["detailUrlPattern"]
-        val (code, xml) = executeGet(sitemapUrl, acceptJson = false)
+        val resp = executeGet(
+            url = sitemapUrl,
+            sourceId = sourceId,
+            sourceName = company.name,
+            acceptJson = false,
+            etag = existingHealth?.etag.orEmpty(),
+            lastModified = existingHealth?.lastModifiedHeader.orEmpty()
+        )
         val reqNow = System.currentTimeMillis()
 
-        val preFailure = ResponseClassifier.classifyBeforeParse(code, xml)
+        if (resp.code == 304) {
+            val nextHealth = SourceHealthManager.recordSuccess(
+                existing = existingHealth,
+                sourceId = sourceId,
+                sourceName = company.name,
+                sourceType = "direct_company",
+                parserVersion = company.parserVersion,
+                extractedCount = existingHealth?.lastExtractedCount ?: 0,
+                tierUsed = ParseTier.TIER1_STRUCTURED,
+                nowMs = reqNow
+            )
+            sourceHealthDao.upsert(nextHealth)
+            return emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(
+                companyId = company.id,
+                companyName = company.name,
+                fetchedCount = 0,
+                skippedReason = "Beze změny (HTTP 304)",
+                notModified304 = true
+            )
+        }
+
+        val preFailure = ResponseClassifier.classifyBeforeParse(resp.code, resp.body)
         if (preFailure != null) {
             val nextHealth = SourceHealthManager.recordFailure(
                 existing = existingHealth,
@@ -191,19 +270,20 @@ class DirectCompanyFetcher(
             )
         }
 
-        val entries = StructuredFeedExtractors.parseJobSitemapXml(xml, urlFilter).take(maxSitemapDetails)
+        val entries = StructuredFeedExtractors.parseJobSitemapXml(resp.body, urlFilter).take(maxSitemapDetails)
         val collected = mutableListOf<ParsedJobListing>()
         for (entry in entries) {
-            val detailResp = runCatching { executeGet(entry.url, acceptJson = false) }.getOrNull() ?: continue
-            val (dCode, dBody) = detailResp
-            if (dCode !in 200..299) continue
+            val detailResp = runCatching {
+                executeGet(entry.url, sourceId, company.name, acceptJson = false)
+            }.getOrNull() ?: continue
+            if (detailResp.code !in 200..299) continue
             val res = pipeline.execute(
                 PipelineRequest(
                     sourceId = sourceId,
                     portalId = PortalId.JOBS_CZ,
                     baseUrl = entry.url,
-                    rawBody = dBody,
-                    httpStatus = dCode,
+                    rawBody = detailResp.body,
+                    httpStatus = detailResp.code,
                     adapterType = "html_list",
                     defaultCompany = company.name,
                     directEmployer = company.directEmployer
@@ -221,6 +301,9 @@ class DirectCompanyFetcher(
             extractedCount = collected.size,
             tierUsed = ParseTier.TIER1_STRUCTURED,
             nowMs = System.currentTimeMillis()
+        ).copy(
+            etag = resp.etag.ifBlank { existingHealth?.etag.orEmpty() },
+            lastModifiedHeader = resp.lastModified.ifBlank { existingHealth?.lastModifiedHeader.orEmpty() }
         )
         sourceHealthDao.upsert(nextHealth)
         return collected to DirectCompanyFetchSummary(
@@ -230,18 +313,33 @@ class DirectCompanyFetcher(
         )
     }
 
-    private fun executeGet(url: String, acceptJson: Boolean): Pair<Int, String> {
-        val req = Request.Builder()
+    private fun executeGet(
+        url: String,
+        sourceId: String,
+        sourceName: String,
+        acceptJson: Boolean,
+        etag: String = "",
+        lastModified: String = ""
+    ): HttpGetResult {
+        val builder = Request.Builder()
             .url(url)
+            .header(DataUsageInterceptor.HEADER_SOURCE_ID, sourceId)
+            .header(DataUsageInterceptor.HEADER_SOURCE_NAME, sourceName)
             .header("User-Agent", AntiBlockPolicy.CONSISTENT_ANDROID_CHROME_UA)
             .header(
                 "Accept",
                 if (acceptJson) "application/json,text/plain,*/*" else "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
             )
             .header("Accept-Language", "cs-CZ,cs;q=0.9,en-US;q=0.8,en;q=0.7")
-            .build()
-        client.newCall(req).execute().use { resp ->
-            return resp.code to (resp.body?.string().orEmpty())
+        if (etag.isNotBlank()) builder.header("If-None-Match", etag)
+        if (lastModified.isNotBlank()) builder.header("If-Modified-Since", lastModified)
+        client.newCall(builder.build()).execute().use { resp ->
+            return HttpGetResult(
+                code = resp.code,
+                body = if (resp.code == 304) "" else (resp.body?.string().orEmpty()),
+                etag = resp.header("ETag").orEmpty(),
+                lastModified = resp.header("Last-Modified").orEmpty()
+            )
         }
     }
 }
