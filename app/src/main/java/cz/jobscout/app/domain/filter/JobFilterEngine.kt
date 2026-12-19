@@ -246,7 +246,9 @@ object JobFilterEngine {
                         if (allCrossCutting) {
                             fieldHit && customHit
                         } else {
-                            fieldHit || customHit
+                            // User entered specific position/role keywords alongside a field:
+                            // require matching those keywords rather than widening to every generic job in the field.
+                            customHit
                         }
                     }
                     selectedFields.isNotEmpty() -> fieldHit
@@ -286,6 +288,24 @@ object JobFilterEngine {
         if (negKws.isNotEmpty()) {
             if (negKws.any { kw -> TextNorm.matchesKeyword(fullWords, kw) }) {
                 reasons += "Obsahuje vlastní vyloučené klíčové slovo"
+            }
+        }
+
+        // 11. Mandatory keywords ("Musí platit") — hard filter (all must match)
+        val mustHaves = config.mustHaveKeywords.map { it.trim() }.filter { it.isNotEmpty() }
+        if (mustHaves.isNotEmpty()) {
+            val missing = mustHaves.filter { kw -> !matchesKeywordOrSynonym(fullWords, kw) }
+            if (missing.isNotEmpty()) {
+                reasons += "Chybí povinné klíčové slovo: " + missing.joinToString(", ")
+            }
+        }
+
+        // 12. Deal-breaker keywords ("Vyloučit") — hard filter (any match rejects)
+        val dealBreakers = config.dealBreakerKeywords.map { it.trim() }.filter { it.isNotEmpty() }
+        if (dealBreakers.isNotEmpty()) {
+            val hit = dealBreakers.firstOrNull { kw -> TextNorm.matchesKeyword(fullWords, kw) }
+            if (hit != null) {
+                reasons += "Obsahuje vyloučené pravidlo: $hit"
             }
         }
 

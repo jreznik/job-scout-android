@@ -23,8 +23,7 @@ enum class PortalId(
         domain = "www.jobs.cz",
         loginUrl = "https://www.jobs.cz/prihlaseni/",
         searchUrls = listOf(
-            "https://www.jobs.cz/prace/jihomoravsky-kraj/?field%5B%5D=200900001&field%5B%5D=200900008&employment%5B%5D=full",
-            "https://www.jobs.cz/prace/brno/?q%5B%5D=administrativa+finance"
+            "https://www.jobs.cz/prace/"
         ),
         requiresLogin = true,
         defaultEnabled = true,
@@ -37,8 +36,7 @@ enum class PortalId(
         domain = "www.prace.cz",
         loginUrl = "https://www.prace.cz/prihlaseni/",
         searchUrls = listOf(
-            "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=administrativa",
-            "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=finance"
+            "https://www.prace.cz/nabidky/"
         ),
         requiresLogin = true,
         defaultEnabled = true,
@@ -51,8 +49,7 @@ enum class PortalId(
         domain = "www.jenprace.cz",
         loginUrl = "https://www.jenprace.cz/prihlaseni",
         searchUrls = listOf(
-            "https://www.jenprace.cz/jihomoravsky-kraj/administrativa",
-            "https://www.jenprace.cz/jihomoravsky-kraj/ekonomika-finance"
+            "https://www.jenprace.cz/nabidky/"
         ),
         requiresLogin = false,
         defaultEnabled = true,
@@ -65,8 +62,7 @@ enum class PortalId(
         domain = "www.linkedin.com",
         loginUrl = "https://www.linkedin.com/login",
         searchUrls = listOf(
-            "https://www.linkedin.com/jobs/search/?keywords=finance%20administration&location=South%20Moravia%2C%20Czechia",
-            "https://www.linkedin.com/jobs/search/?keywords=administrativa%20%C3%BA%C4%8Detn%C3%AD&location=Brno%2C%20Czechia"
+            "https://www.linkedin.com/jobs/search/?location=Czechia"
         ),
         requiresLogin = true,
         defaultEnabled = true,
@@ -79,7 +75,7 @@ enum class PortalId(
         domain = "cz.indeed.com",
         loginUrl = "https://secure.indeed.com/auth",
         searchUrls = listOf(
-            "https://cz.indeed.com/jobs?q=administrativa+OR+finance&l=Jihomoravsk%C3%BD+kraj"
+            "https://cz.indeed.com/jobs?l=%C4%8Cesk%C3%A1+republika"
         ),
         requiresLogin = false,
         defaultEnabled = true,
@@ -92,7 +88,7 @@ enum class PortalId(
         domain = "cz.jooble.org",
         loginUrl = "https://cz.jooble.org/",
         searchUrls = listOf(
-            "https://cz.jooble.org/SearchResult?rgns=Jihomoravsk%C3%BD%20kraj&ukw=administrativa%20finance"
+            "https://cz.jooble.org/SearchResult"
         ),
         requiresLogin = false,
         defaultEnabled = false,
@@ -105,8 +101,7 @@ enum class PortalId(
         domain = "www.profesia.cz",
         loginUrl = "https://www.profesia.cz/prihlaseni/",
         searchUrls = listOf(
-            "https://www.profesia.cz/prace/jihomoravsky-kraj/administrativa/",
-            "https://www.profesia.cz/prace/jihomoravsky-kraj/ekonomika-finance-ucetnictvi/"
+            "https://www.profesia.cz/prace/"
         ),
         requiresLogin = false,
         defaultEnabled = false,
@@ -119,7 +114,7 @@ enum class PortalId(
         domain = "www.volnamista.cz",
         loginUrl = "https://www.volnamista.cz/",
         searchUrls = listOf(
-            "https://www.volnamista.cz/prace/brno?q=administrativa"
+            "https://www.volnamista.cz/prace"
         ),
         requiresLogin = false,
         defaultEnabled = false,
@@ -132,7 +127,7 @@ enum class PortalId(
         domain = "www.pracezarohem.cz",
         loginUrl = "https://www.pracezarohem.cz/",
         searchUrls = listOf(
-            "https://www.pracezarohem.cz/nabidky/jihomoravsky/brno-mesto"
+            "https://www.pracezarohem.cz/nabidky"
         ),
         requiresLogin = false,
         defaultEnabled = false,

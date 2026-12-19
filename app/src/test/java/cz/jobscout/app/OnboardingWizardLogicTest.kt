@@ -72,7 +72,8 @@ class OnboardingWizardLogicTest {
         assertTrue(config.localityCities.contains("Olomouc"))
         assertTrue(config.homeOfficeModes.contains(HomeOfficeMode.HYBRID.id))
         assertTrue(config.employmentTypes.contains(EmploymentType.PART_TIME.id))
-        assertTrue(config.customPositiveKeywords.contains("Projektový koordinátor"))
+        assertTrue(config.fieldKeywords.contains("Projektový koordinátor"))
+        assertTrue(config.customPositiveKeywords.isEmpty())
     }
 
     @Test

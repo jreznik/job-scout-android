@@ -210,9 +210,7 @@ fun SetupWizardScreen(
                                             Text(p.label, style = MaterialTheme.typography.titleMedium)
                                             Text(
                                                 when (p) {
-                                                    FilterPreset.BLANK -> "Prázdné hledání bez omezení, nastavíte si vše sami."
-                                                    FilterPreset.FRIEND_BRNO_ADMIN -> "Volitelná šablona: Brno a okolí, s Home office celý Jihomoravský kraj."
-                                                    FilterPreset.REMOTE_FINANCE -> "Volitelná šablona: finance na dálku / hybrid, celá ČR."
+                                                    FilterPreset.BLANK -> "Prázdné hledání bez omezení, nastavíš si vše sám."
                                                 },
                                                 style = MaterialTheme.typography.bodyMedium, color = ScoutColors.InkMuted
                                             )

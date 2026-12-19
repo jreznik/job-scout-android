@@ -1,8 +1,13 @@
 package cz.jobscout.app
 
 import cz.jobscout.app.data.model.AppSettings
+import cz.jobscout.app.data.model.CzechRegion
+import cz.jobscout.app.data.model.EmploymentType
 import cz.jobscout.app.data.model.FilterConfig
+import cz.jobscout.app.data.model.JobField
 import cz.jobscout.app.data.model.NotificationMode
+import cz.jobscout.app.data.model.PostingLanguage
+import cz.jobscout.app.data.model.ShiftPreference
 import cz.jobscout.app.domain.filter.JobFilterEngine
 import cz.jobscout.app.domain.filter.RawJobCandidate
 import org.junit.Assert.assertEquals
@@ -11,7 +16,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JobFilterEngineTest {
-    private val defaults = FilterConfig.defaults()
+    private val defaults = FilterConfig.blank().copy(
+        selectedRegions = listOf(CzechRegion.JIHOMORAVSKY.id),
+        localityCities = listOf("brno", "modřice"),
+        allowWiderAreaWithHomeOffice = true,
+        employmentTypes = listOf(EmploymentType.FULL_TIME_HPP.id),
+        shiftPreference = ShiftPreference.NO_SHIFTS,
+        excludeDrivingLicence = true,
+        postingLanguages = listOf(PostingLanguage.CZECH.id, PostingLanguage.ENGLISH.id),
+        selectedFields = listOf(JobField.ADMIN.id, JobField.FINANCE.id),
+        salaryFilterEnabled = true,
+        requireStatedSalary = true,
+        minSalaryCzk = 45_000,
+        excludeAgencies = true
+    )
 
     @Test
     fun brnoWithoutHomeOfficePasses() {

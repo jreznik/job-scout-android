@@ -3,9 +3,9 @@
   "kind": "portals",
   "country": "CZ",
   "schemaVersion": 1,
-  "packVersion": 2,
+  "packVersion": 3,
   "updatedAt": "2026-12-19",
-  "sha256": "7fe50feb8a4ebacba79d7ce1ed3f3778204ea53bba5bfb310c3664a70a00388e",
+  "sha256": "deb09373b74cafc5daa4053aa1d57e99b051c74decb519efad9e41ad8416ae6e",
   "portals": [
     {
       "id": "jobs_cz",
@@ -15,8 +15,7 @@
       "enabled": true,
       "requiresLogin": true,
       "searchUrls": [
-        "https://www.jobs.cz/prace/jihomoravsky-kraj/?field%5B%5D=200900001&field%5B%5D=200900008&employment%5B%5D=full",
-        "https://www.jobs.cz/prace/brno/?q%5B%5D=administrativa+finance"
+        "https://www.jobs.cz/prace/"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -96,8 +95,7 @@
       "enabled": true,
       "requiresLogin": true,
       "searchUrls": [
-        "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=administrativa",
-        "https://www.prace.cz/nabidky/jihomoravsky-kraj/?q=finance"
+        "https://www.prace.cz/nabidky/"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -160,8 +158,7 @@
       "enabled": true,
       "requiresLogin": false,
       "searchUrls": [
-        "https://www.jenprace.cz/nabidky/jihomoravsky-kraj/administrativa",
-        "https://www.jenprace.cz/nabidky/jihomoravsky-kraj/ekonomika-finance"
+        "https://www.jenprace.cz/nabidky/"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -225,8 +222,7 @@
       "enabled": true,
       "requiresLogin": true,
       "searchUrls": [
-        "https://www.linkedin.com/jobs/search/?keywords=finance%20administration&location=South%20Moravia%2C%20Czechia",
-        "https://www.linkedin.com/jobs/search/?keywords=administrativa%20%C3%BA%C4%8Detn%C3%AD&location=Brno%2C%20Czechia"
+        "https://www.linkedin.com/jobs/search/?location=Czechia"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -286,7 +282,7 @@
       "enabled": true,
       "requiresLogin": false,
       "searchUrls": [
-        "https://cz.indeed.com/jobs?q=administrativa+OR+finance&l=Jihomoravsk%C3%BD+kraj"
+        "https://cz.indeed.com/jobs?l=%C4%8Cesk%C3%A1+republika"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -352,7 +348,7 @@
       "enabled": false,
       "requiresLogin": false,
       "searchUrls": [
-        "https://cz.jooble.org/SearchResult?rgns=Jihomoravsk%C3%BD%20kraj&ukw=administrativa%20finance"
+        "https://cz.jooble.org/SearchResult"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -412,8 +408,7 @@
       "enabled": false,
       "requiresLogin": false,
       "searchUrls": [
-        "https://www.profesia.cz/prace/jihomoravsky-kraj/administrativa/",
-        "https://www.profesia.cz/prace/jihomoravsky-kraj/ekonomika-finance-ucetnictvi/"
+        "https://www.profesia.cz/prace/"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -474,7 +469,7 @@
       "enabled": false,
       "requiresLogin": false,
       "searchUrls": [
-        "https://www.volnamista.cz/prace/brno?q=administrativa"
+        "https://www.volnamista.cz/prace"
       ],
       "selectorRules": {
         "cardSelectors": [
@@ -538,7 +533,7 @@
       "enabled": false,
       "requiresLogin": false,
       "searchUrls": [
-        "https://www.pracezarohem.cz/nabidky/jihomoravsky/brno-mesto"
+        "https://www.pracezarohem.cz/nabidky"
       ],
       "selectorRules": {
         "cardSelectors": [

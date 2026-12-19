@@ -47,11 +47,14 @@ object PortalSearchUrlBuilder {
         CzechRegion.MORAVSKOSLEZSKY to "moravskoslezsky-kraj"
     )
 
+    private const val MAX_QUERY_TERMS = 3
+
     fun extractQueryTerms(config: FilterConfig): List<String> {
-        val customTerms = (config.fieldKeywords + config.customPositiveKeywords + config.mustHaveKeywords)
+        // Prioritize explicit user keywords: mandatory -> custom positive -> field keywords
+        val customTerms = (config.mustHaveKeywords + config.customPositiveKeywords + config.fieldKeywords)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .distinct()
+            .distinctBy { TextNorm.fold(it) }
         val fields = if (config.fieldFilterEnabled) config.fields() else emptyList()
 
         // When both field(s) and custom terms exist (e.g. IT + Compliance), build focused combined queries
@@ -61,16 +64,20 @@ object PortalSearchUrlBuilder {
                 JobField.HR -> "HR"
                 else -> FIELD_QUERY_TERMS[fields.first()]?.substringBefore(' ') ?: fields.first().label
             }
-            val combined = customTerms.take(2).map { kw -> "$primaryField $kw".trim() }
-            return combined.distinct()
+            val foldedPrimary = TextNorm.fold(primaryField)
+            val combined = customTerms.take(MAX_QUERY_TERMS).map { kw ->
+                if (TextNorm.fold(kw).contains(foldedPrimary)) kw
+                else "$primaryField $kw".trim()
+            }
+            return combined.distinctBy { TextNorm.fold(it) }
         }
 
         if (customTerms.isNotEmpty()) {
-            return customTerms.take(2)
+            return customTerms.take(MAX_QUERY_TERMS)
         }
 
         if (fields.isNotEmpty()) {
-            return fields.take(2).mapNotNull { FIELD_QUERY_TERMS[it] }
+            return fields.take(MAX_QUERY_TERMS).mapNotNull { FIELD_QUERY_TERMS[it] }
         }
 
         return emptyList()
@@ -116,7 +123,7 @@ object PortalSearchUrlBuilder {
         if (queries.isEmpty() && locationSlug == null) return fallback
 
         val effectiveQueries = queries.ifEmpty { listOf("") }
-        return effectiveQueries.take(2).map { q ->
+        return effectiveQueries.take(MAX_QUERY_TERMS).map { q ->
             buildPortalUrl(portal, q, locationSlug, locationLabel)
         }.distinct()
     }
@@ -137,7 +144,13 @@ object PortalSearchUrlBuilder {
         val firstCity = config.localityCities.map { it.trim() }.firstOrNull { it.isNotEmpty() }
         if (firstCity != null) return firstCity
         val firstRegion = config.regions().firstOrNull()
-        if (firstRegion != null) return firstRegion.label + " kraj"
+        if (firstRegion != null) {
+            return when (firstRegion) {
+                CzechRegion.PRAHA -> "Praha"
+                CzechRegion.VYSOCINA -> "Kraj Vysočina"
+                else -> firstRegion.label + " kraj"
+            }
+        }
         return "Czechia"
     }
 

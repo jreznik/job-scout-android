@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,9 +144,26 @@ fun splitCities(raw: String): List<String> =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RemovableChips(items: List<String>, onRemove: (String) -> Unit) {
+private fun RemovableChips(
+    items: List<String>,
+    onRemove: (String) -> Unit,
+    onClearAll: (() -> Unit)? = null
+) {
     if (items.isEmpty()) return
     Spacer(Modifier.height(6.dp))
+    if (items.size >= 2 && onClearAll != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = onClearAll,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text("Vymazat vše", style = MaterialTheme.typography.labelMedium, color = ScoutColors.InkMuted)
+            }
+        }
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEach { item ->
             InputChip(
@@ -217,7 +236,11 @@ fun LocalityEditor(config: FilterConfig, onChange: ((FilterConfig) -> FilterConf
             }
             cityInput = ""
         }
-        RemovableChips(config.localityCities) { city -> onChange { it.copy(localityCities = it.localityCities - city) } }
+        RemovableChips(
+            items = config.localityCities,
+            onRemove = { city -> onChange { it.copy(localityCities = it.localityCities - city) } },
+            onClearAll = { onChange { it.copy(localityCities = emptyList()) } }
+        )
         if (config.selectedRegions.isEmpty() && config.localityCities.isEmpty() && !config.wholeCzechia && !config.radiusEnabled) {
             Text("Nic nevybráno = nabídky odkudkoli.", style = MaterialTheme.typography.bodyMedium, color = ScoutColors.InkMuted)
         }
@@ -367,7 +390,11 @@ fun FieldEditor(config: FilterConfig, onChange: ((FilterConfig) -> FilterConfig)
             if (add.isNotEmpty()) onChange { c -> c.copy(fieldKeywords = (c.fieldKeywords + add).distinct()) }
             input = ""
         }
-        RemovableChips(config.fieldKeywords) { kw -> onChange { it.copy(fieldKeywords = it.fieldKeywords - kw) } }
+        RemovableChips(
+            items = config.fieldKeywords,
+            onRemove = { kw -> onChange { it.copy(fieldKeywords = it.fieldKeywords - kw) } },
+            onClearAll = { onChange { it.copy(fieldKeywords = emptyList()) } }
+        )
         if (config.selectedFields.isEmpty() && config.fieldKeywords.isEmpty()) {
             Text("Nic nevybráno = jakýkoli obor.", style = MaterialTheme.typography.bodyMedium, color = ScoutColors.InkMuted)
         }

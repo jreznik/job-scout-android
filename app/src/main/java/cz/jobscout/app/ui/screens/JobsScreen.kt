@@ -284,7 +284,8 @@ fun JobsScreen(
             onTogglePortal = onTogglePortal,
             directCompaniesPack = directCompaniesPack,
             onDismiss = { editorOpen = false },
-            onSave = onSaveSearch
+            onSave = onSaveSearch,
+            onParseNaturalLanguageProfile = onParseNaturalLanguageProfile
         )
     }
 

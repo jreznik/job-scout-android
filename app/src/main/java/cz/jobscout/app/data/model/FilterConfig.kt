@@ -6,20 +6,20 @@ import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
 /**
  * Editable filter configuration of ONE saved search profile.
  * Everything is generic and freely selectable (regions, cities, radius, home-office modes,
- * fields, employment types, languages, ...). Defaults equal the optional friend preset
- * "Brno / JMK – administrativa a finance, HPP"; [blank] is the "start from scratch" config.
+ * fields, employment types, languages, ...). Defaults are completely neutral ([blank]) with
+ * no hidden location, field, keyword, or salary presets.
  */
 data class FilterConfig(
     // --- Lokalita ---
     val locationFilterEnabled: Boolean = true,
     /** Selected Czech regions (CzechRegion.id). */
-    val selectedRegions: List<String> = listOf(CzechRegion.JIHOMORAVSKY.id),
+    val selectedRegions: List<String> = emptyList(),
     /** Free-text cities / areas, always accepted (base locality). */
-    val localityCities: List<String> = DEFAULT_BRNO_AREA,
+    val localityCities: List<String> = emptyList(),
     /** "Celá ČR / plně na dálku" – accept any location. */
     val wholeCzechia: Boolean = false,
     /** With Home office, also accept jobs in the wider selected regions / wider radius. */
-    val allowWiderAreaWithHomeOffice: Boolean = true,
+    val allowWiderAreaWithHomeOffice: Boolean = false,
 
     // --- Bydliště a dojezd (radius) ---
     val radiusEnabled: Boolean = false,
@@ -34,29 +34,29 @@ data class FilterConfig(
     val homeOfficeModes: List<String> = emptyList(),
 
     // --- Úvazek (empty = any) ---
-    val employmentTypes: List<String> = listOf(EmploymentType.FULL_TIME_HPP.id),
+    val employmentTypes: List<String> = emptyList(),
 
     // --- Směny / ŘP ---
-    val shiftPreference: ShiftPreference = ShiftPreference.NO_SHIFTS,
-    val excludeDrivingLicence: Boolean = true,
+    val shiftPreference: ShiftPreference = ShiftPreference.ANY,
+    val excludeDrivingLicence: Boolean = false,
 
     // --- Jazyk inzerátu (empty = any) ---
-    val postingLanguages: List<String> = listOf(PostingLanguage.CZECH.id, PostingLanguage.ENGLISH.id),
+    val postingLanguages: List<String> = emptyList(),
 
     // --- Obor ---
     val fieldFilterEnabled: Boolean = true,
     /** Selected job fields (JobField.id); multiple fields within one profile. */
-    val selectedFields: List<String> = listOf(JobField.ADMIN.id, JobField.FINANCE.id),
+    val selectedFields: List<String> = emptyList(),
     /** Extra custom field keywords / positions. */
-    val fieldKeywords: List<String> = DEFAULT_FIELD_KEYWORDS,
+    val fieldKeywords: List<String> = emptyList(),
 
     // --- Mzda ---
-    val salaryFilterEnabled: Boolean = true,
-    val requireStatedSalary: Boolean = true,
+    val salaryFilterEnabled: Boolean = false,
+    val requireStatedSalary: Boolean = false,
     val minSalaryCzk: Int = 45_000,
 
     // --- Zaměstnavatel ---
-    val excludeAgencies: Boolean = true,
+    val excludeAgencies: Boolean = false,
     val agencyBlacklist: List<String> = DEFAULT_AGENCY_BLACKLIST,
 
     val customPositiveKeywords: List<String> = emptyList(),
@@ -123,31 +123,6 @@ data class FilterConfig(
     }
 
     companion object {
-        val DEFAULT_BRNO_AREA = listOf(
-            "brno", "brno-město", "brno-venkov", "modřice", "šlapanice", "kuřim",
-            "říčany u brna", "rosice", "tišnov", "rajhrad", "židlochovice", "ivančice",
-            "pohořelice", "bílovice nad svitavou", "podolí", "střelice", "troubsko",
-            "moravany", "popůvky", "kobylnice", "telnice", "újezd u brna", "oslavany"
-        )
-
-        val DEFAULT_SOUTH_MORAVIA = listOf(
-            "jihomoravský", "jihomoravsky", "south moravia", "brno", "blansko",
-            "břeclav", "hodonín", "vyškov", "znojmo", "kuřim", "tišnov", "šlapanice",
-            "rosice", "ivančice", "mikulov", "boskovice", "hustopeče", "kyjov",
-            "veselí nad moravou", "slavkov u brna", "bučovice", "letovice",
-            "moravský krumlov", "pohořelice", "modřice", "rajhrad", "židlochovice",
-            "adamov", "rájec-jestřebí", "velké pavlovice", "strážnice", "bzenec",
-            "dubňany", "rousínov", "hrušovany nad jevišovkou", "miroslav"
-        )
-
-        val DEFAULT_FIELD_KEYWORDS = listOf(
-            "administrativ", "back office", "asistent", "financ", "účetn", "ucetn",
-            "fakturac", "ekonom", "kontroling", "controlling", "mzdov", "office manager",
-            "kancelář", "kancelar", "billing", "accounting", "accountant", "payroll",
-            "treasury", "audit", "pokladn", "rozpočt", "daně", "daňov", "danov",
-            "faktur", "referent", "koordinátor", "koordinator"
-        )
-
         val DEFAULT_AGENCY_BLACKLIST = listOf(
             "manpower", "randstad", "grafton", "adecco", "hays", "trenkwalder",
             "hofmann", "advantage consulting", "synergie", "devire", "michael page",
@@ -156,29 +131,11 @@ data class FilterConfig(
             "pro našeho klienta", "pro významného klienta", "obsazujeme pro klienta"
         )
 
-        /** Friend preset = starting defaults of v0.1 (kept for backward compatibility). */
-        fun defaults(): FilterConfig = FilterConfig()
-
-        fun friendPreset(): FilterConfig = FilterConfig()
+        /** Neutral default config — identical to [blank]; no hidden location/field/keyword presets. */
+        fun defaults(): FilterConfig = blank()
 
         /** "Začít od nuly": nothing restricted, user picks everything freely. */
-        fun blank(): FilterConfig = FilterConfig(
-            locationFilterEnabled = true,
-            selectedRegions = emptyList(),
-            localityCities = emptyList(),
-            wholeCzechia = false,
-            allowWiderAreaWithHomeOffice = false,
-            employmentTypes = emptyList(),
-            shiftPreference = ShiftPreference.ANY,
-            excludeDrivingLicence = false,
-            postingLanguages = emptyList(),
-            fieldFilterEnabled = true,
-            selectedFields = emptyList(),
-            fieldKeywords = emptyList(),
-            salaryFilterEnabled = false,
-            requireStatedSalary = false,
-            excludeAgencies = false
-        )
+        fun blank(): FilterConfig = FilterConfig()
 
         fun parseMap(raw: String?): Map<String, String> {
             if (raw.isNullOrBlank()) return emptyMap()
@@ -222,8 +179,8 @@ data class FilterConfig(
             } else {
                 val hppOnly = map["fullTimeHppOnly"]?.toBooleanStrictOrNull()
                 when (hppOnly) {
-                    false -> emptyList()
-                    else -> d.employmentTypes
+                    true -> listOf(EmploymentType.FULL_TIME_HPP.id)
+                    else -> emptyList()
                 }
             }
 
@@ -236,8 +193,8 @@ data class FilterConfig(
                 l("postingLanguages") ?: emptyList()
             } else {
                 when (map["excludeGerman"]?.toBooleanStrictOrNull()) {
-                    false -> emptyList()
-                    else -> d.postingLanguages
+                    true -> listOf(PostingLanguage.CZECH.id, PostingLanguage.ENGLISH.id)
+                    else -> emptyList()
                 }
             }
 
@@ -295,25 +252,11 @@ data class FilterConfig(
     }
 }
 
-/** Optional starting templates offered in step 1 of the wizard. */
+/** Starting option for the legacy step wizard (no hardcoded presets — always starts clean). */
 enum class FilterPreset(val id: String, val label: String, val suggestedName: String) {
-    BLANK("blank", "Začít od nuly", "Nové hledání"),
-    FRIEND_BRNO_ADMIN("friend_brno_admin", "Brno / JMK – administrativa a finance, HPP", "Administrativa Brno"),
-    REMOTE_FINANCE("remote_finance", "Finance – plně na dálku (celá ČR)", "Remote Finance");
+    BLANK("blank", "Začít od nuly", "Nové hledání");
 
-    fun config(): FilterConfig = when (this) {
-        BLANK -> FilterConfig.blank()
-        FRIEND_BRNO_ADMIN -> FilterConfig.friendPreset()
-        REMOTE_FINANCE -> FilterConfig.blank().copy(
-            wholeCzechia = true,
-            homeOfficeModes = listOf(HomeOfficeMode.FULL_REMOTE.id, HomeOfficeMode.HYBRID.id),
-            selectedFields = listOf(JobField.FINANCE.id),
-            employmentTypes = listOf(EmploymentType.FULL_TIME_HPP.id, EmploymentType.ICO.id),
-            salaryFilterEnabled = true,
-            requireStatedSalary = false,
-            minSalaryCzk = 45_000
-        )
-    }
+    fun config(): FilterConfig = FilterConfig.blank()
 }
 data class AppSettings(
     val notificationMode: NotificationMode = NotificationMode.DAILY_SUMMARY,
@@ -342,7 +285,7 @@ data class AppSettings(
     val lastBackgroundCheckStatus: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val learningEnabled: Boolean = true,
-    val learningAffectsManualSearchRanking: Boolean = true
+    val learningAffectsManualSearchRanking: Boolean = false
 ) {
     /** Effective mode honoring legacy wifiOnly flag when explicitly set. */
     val effectiveNetworkMode: NetworkDataMode

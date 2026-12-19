@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -138,7 +137,7 @@ fun SavedSearchesBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Uložená hledání", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Vyber aktivní hledání, uprav jeho filtry nebo přidej nové.",
+                        "Vyber aktivní hledání — vždy vidíš nabídky jen pro něj. Ostatní hledání se nemíchají.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ScoutColors.InkMuted
                     )
@@ -267,9 +266,13 @@ fun SavedSearchesBottomSheet(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = if (profile.backgroundCheckEnabled) "Na pozadí zapnuto" else "Na pozadí vypnuto",
+                                            text = when {
+                                                !profile.backgroundCheckEnabled -> "Na pozadí vypnuto"
+                                                isActive -> "Na pozadí zapnuto"
+                                                else -> "Na pozadí (po výběru)"
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = if (profile.backgroundCheckEnabled) ScoutColors.ForestDark else ScoutColors.InkMuted
+                                            color = if (profile.backgroundCheckEnabled && isActive) ScoutColors.ForestDark else ScoutColors.InkMuted
                                         )
                                     }
 
@@ -430,7 +433,7 @@ fun SavedSearchEditorDialog(
         mutableStateOf(initialProfile?.name ?: "")
     }
     var draftConfig by remember(initialProfile?.id) {
-        mutableStateOf(initialProfile?.config ?: FilterConfig.defaults())
+        mutableStateOf(initialProfile?.config ?: FilterConfig.blank())
     }
     var draftBgEnabled by remember(initialProfile?.id) {
         mutableStateOf(initialProfile?.backgroundCheckEnabled ?: true)
@@ -468,19 +471,19 @@ fun SavedSearchEditorDialog(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text("Obnovit výchozí filtry?") },
+            title = { Text("Vymazat všechny filtry?") },
             text = {
-                Text("Filtry tohoto hledání se vrátí na výchozí šablonu. Změny se uloží až po kliknutí na Uložit.")
+                Text("Všechny filtry tohoto hledání se vyčistí na prázdné zadání. Změny se uloží až po kliknutí na Uložit.")
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        draftConfig = FilterConfig.defaults()
+                        draftConfig = FilterConfig.blank()
                         showResetDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
                 ) {
-                    Text("Obnovit výchozí")
+                    Text("Vymazat filtry")
                 }
             },
             dismissButton = {
@@ -662,6 +665,9 @@ fun SavedSearchEditorDialog(
                                     },
                                     onRemove = { kw ->
                                         updateDraftConfig { it.copy(agencyBlacklist = it.agencyBlacklist - kw) }
+                                    },
+                                    onClearAll = {
+                                        updateDraftConfig { it.copy(agencyBlacklist = emptyList()) }
                                     }
                                 )
                             }
@@ -678,6 +684,9 @@ fun SavedSearchEditorDialog(
                                 },
                                 onRemove = { kw ->
                                     updateDraftConfig { it.copy(customNegativeKeywords = it.customNegativeKeywords - kw) }
+                                },
+                                onClearAll = {
+                                    updateDraftConfig { it.copy(customNegativeKeywords = emptyList()) }
                                 }
                             )
                             Spacer(Modifier.height(4.dp))
@@ -693,6 +702,9 @@ fun SavedSearchEditorDialog(
                                 },
                                 onRemove = { kw ->
                                     updateDraftConfig { it.copy(customPositiveKeywords = it.customPositiveKeywords - kw) }
+                                },
+                                onClearAll = {
+                                    updateDraftConfig { it.copy(customPositiveKeywords = emptyList()) }
                                 }
                             )
                         }
@@ -716,6 +728,9 @@ fun SavedSearchEditorDialog(
                                 },
                                 onRemove = { kw ->
                                     updateDraftConfig { it.copy(mustHaveKeywords = it.mustHaveKeywords - kw) }
+                                },
+                                onClearAll = {
+                                    updateDraftConfig { it.copy(mustHaveKeywords = emptyList()) }
                                 }
                             )
                             RuleChipListEditor(
@@ -730,6 +745,9 @@ fun SavedSearchEditorDialog(
                                 },
                                 onRemove = { kw ->
                                     updateDraftConfig { it.copy(niceToHaveKeywords = it.niceToHaveKeywords - kw) }
+                                },
+                                onClearAll = {
+                                    updateDraftConfig { it.copy(niceToHaveKeywords = emptyList()) }
                                 }
                             )
                             RuleChipListEditor(
@@ -744,6 +762,9 @@ fun SavedSearchEditorDialog(
                                 },
                                 onRemove = { kw ->
                                     updateDraftConfig { it.copy(dealBreakerKeywords = it.dealBreakerKeywords - kw) }
+                                },
+                                onClearAll = {
+                                    updateDraftConfig { it.copy(dealBreakerKeywords = emptyList()) }
                                 }
                             )
                         }
@@ -797,7 +818,7 @@ fun SavedSearchEditorDialog(
                                 tint = ScoutColors.InkPrimary
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Obnovit výchozí filtry", color = ScoutColors.InkPrimary)
+                            Text("Vymazat filtry", color = ScoutColors.InkPrimary)
                         }
                     }
                 }

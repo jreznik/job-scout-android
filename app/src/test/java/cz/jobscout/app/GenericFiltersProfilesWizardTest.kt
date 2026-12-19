@@ -36,26 +36,58 @@ class GenericFiltersProfilesWizardTest {
     /** Relaxed config: only the criterion under test matters. */
     private val open = FilterConfig.blank()
 
+    /** Explicit Brno/JMK fixture used where location/HPP/salary criteria are tested together. */
+    private val brnoAdminFixture = FilterConfig.blank().copy(
+        selectedRegions = listOf(CzechRegion.JIHOMORAVSKY.id),
+        localityCities = listOf("brno", "modřice"),
+        allowWiderAreaWithHomeOffice = true,
+        employmentTypes = listOf(EmploymentType.FULL_TIME_HPP.id),
+        shiftPreference = ShiftPreference.NO_SHIFTS,
+        excludeDrivingLicence = true,
+        postingLanguages = listOf(PostingLanguage.CZECH.id, PostingLanguage.ENGLISH.id),
+        selectedFields = listOf(JobField.ADMIN.id, JobField.FINANCE.id),
+        salaryFilterEnabled = true,
+        requireStatedSalary = true,
+        minSalaryCzk = 45_000,
+        excludeAgencies = true
+    )
+
+    private val remoteFinanceFixture = FilterConfig.blank().copy(
+        wholeCzechia = true,
+        homeOfficeModes = listOf(HomeOfficeMode.FULL_REMOTE.id, HomeOfficeMode.HYBRID.id),
+        selectedFields = listOf(JobField.FINANCE.id),
+        employmentTypes = listOf(EmploymentType.FULL_TIME_HPP.id, EmploymentType.ICO.id),
+        salaryFilterEnabled = true,
+        requireStatedSalary = false,
+        minSalaryCzk = 45_000
+    )
+
     @Test
-    fun defaultPresetKeepsBrnoAndJmkWithHomeOfficeBehaviour() {
+    fun defaultsEqualBlankAndHaveNoHiddenBrnoOrAdminPreset() {
         val d = FilterConfig.defaults()
-        assertEquals(listOf(CzechRegion.JIHOMORAVSKY.id), d.selectedRegions)
-        assertTrue(d.localityCities.contains("brno"))
-        assertTrue(d.allowWiderAreaWithHomeOffice)
-        assertEquals(listOf(EmploymentType.FULL_TIME_HPP.id), d.employmentTypes)
-        assertTrue(matches(job(location = "Brno"), d))
-        assertFalse(matches(job(location = "Znojmo", snippet = "Plný úvazek HPP, účetní."), d))
-        assertTrue(matches(job(location = "Znojmo", snippet = "Plný úvazek HPP, účetní, home office."), d))
-        assertFalse(matches(job(location = "Praha", snippet = "Plný úvazek HPP, účetní, home office."), d))
-        val modified = d.copy(selectedRegions = listOf("praha"), employmentTypes = emptyList())
-        assertNotEquals(d, modified)
-        assertEquals(FilterConfig.defaults(), FilterConfig.friendPreset())
+        assertEquals(FilterConfig.blank(), d)
+        assertEquals(FilterConfig(), d)
+        assertTrue(d.selectedRegions.isEmpty())
+        assertTrue(d.localityCities.isEmpty())
+        assertTrue(d.selectedFields.isEmpty())
+        assertTrue(d.fieldKeywords.isEmpty())
+        assertTrue(d.employmentTypes.isEmpty())
+        assertFalse(d.salaryFilterEnabled)
+        assertFalse(d.requireStatedSalary)
+        assertFalse(d.excludeDrivingLicence)
+        assertEquals(ShiftPreference.ANY, d.shiftPreference)
+
+        // Explicit Brno + JMK with Home office behaviour still works when user configures it
+        assertTrue(matches(job(location = "Brno"), brnoAdminFixture))
+        assertFalse(matches(job(location = "Znojmo", snippet = "Plný úvazek HPP, účetní."), brnoAdminFixture))
+        assertTrue(matches(job(location = "Znojmo", snippet = "Plný úvazek HPP, účetní, home office."), brnoAdminFixture))
+        assertFalse(matches(job(location = "Praha", snippet = "Plný úvazek HPP, účetní, home office."), brnoAdminFixture))
     }
 
     @Test
-    fun friendPresetIsOptionalTemplateAndBlankStartsUnrestricted() {
-        assertEquals(FilterConfig.defaults(), FilterPreset.FRIEND_BRNO_ADMIN.config())
+    fun blankPresetStartsUnrestricted() {
         val blank = FilterPreset.BLANK.config()
+        assertEquals(FilterConfig.blank(), blank)
         assertTrue(blank.selectedRegions.isEmpty())
         assertTrue(blank.localityCities.isEmpty())
         assertTrue(blank.employmentTypes.isEmpty())
@@ -230,7 +262,7 @@ class GenericFiltersProfilesWizardTest {
         val hpp = job(snippet = "Plný úvazek (HPP), administrativa.")
         val unstated = job(snippet = "Administrativa a účetnictví.")
 
-        val d = FilterConfig.defaults()
+        val d = brnoAdminFixture
         assertTrue(matches(hpp, d)); assertTrue(matches(unstated, d))
         assertFalse(matches(partTime, d)); assertFalse(matches(ico, d)); assertFalse(matches(dpp, d))
         assertFalse(matches(dpc, d)); assertFalse(matches(brig, d))
@@ -269,7 +301,7 @@ class GenericFiltersProfilesWizardTest {
     fun languagesMultiSelect() {
         val german = job(snippet = "Administrativa, účetnictví, němčina podmínkou.")
         val english = job(snippet = "Administrativa, účetnictví, angličtina podmínkou.")
-        val d = FilterConfig.defaults()
+        val d = brnoAdminFixture
         assertFalse(matches(german, d))
         assertTrue(matches(english, d))
         assertTrue(matches(german, d.copy(postingLanguages = listOf("cs", "en", "de"))))
@@ -301,8 +333,8 @@ class GenericFiltersProfilesWizardTest {
     @Test
     fun salaryIncludeUnstatedToggle() {
         val noSalary = job(salary = "", snippet = "Plný úvazek HPP, administrativa v Brně.")
-        assertFalse(matches(noSalary, FilterConfig.defaults()))
-        assertTrue(matches(noSalary, FilterConfig.defaults().copy(requireStatedSalary = false)))
+        assertFalse(matches(noSalary, brnoAdminFixture))
+        assertTrue(matches(noSalary, brnoAdminFixture.copy(requireStatedSalary = false)))
     }
 
     @Test
@@ -313,25 +345,28 @@ class GenericFiltersProfilesWizardTest {
         val legacy = ProfileState.migrateFromLegacy("conditionalLocationEnabled=true\nfullTimeHppOnly=true")
         assertTrue(legacy.wizardCompleted)
         assertEquals(1, legacy.profiles.size)
-        assertEquals(FilterConfig.defaults(), legacy.activeConfig)
+        assertEquals(
+            FilterConfig.blank().copy(employmentTypes = listOf(EmploymentType.FULL_TIME_HPP.id)),
+            legacy.activeConfig
+        )
     }
 
     @Test
     fun wizardCreatesNewProfileWithoutOverwritingFirst() {
         var s = ProfileState.migrateFromLegacy(null)
-        val w1 = WizardState.forNew().choosePreset(FilterPreset.FRIEND_BRNO_ADMIN)
+        val w1 = WizardState.forNew().choosePreset(FilterPreset.BLANK).copy(name = "Administrativa Brno", config = brnoAdminFixture)
         val (n1, c1) = w1.result()
         s = s.addProfile(n1, c1, now = 1L, id = "a")
         assertTrue(s.wizardCompleted)
         assertEquals("Administrativa Brno", s.activeProfile!!.name)
 
-        val w2 = WizardState.forNew().choosePreset(FilterPreset.REMOTE_FINANCE).copy(name = "Remote Finance")
+        val w2 = WizardState.forNew().choosePreset(FilterPreset.BLANK).copy(name = "Remote Finance", config = remoteFinanceFixture)
         val (n2, c2) = w2.result()
         s = s.addProfile(n2, c2, now = 2L, id = "b")
         assertEquals(2, s.profiles.size)
         assertEquals("b", s.activeProfileId)
-        assertEquals(FilterConfig.defaults(), s.profiles.first { it.id == "a" }.config)
-        assertEquals(FilterPreset.REMOTE_FINANCE.config(), s.profiles.first { it.id == "b" }.config)
+        assertEquals(brnoAdminFixture, s.profiles.first { it.id == "a" }.config)
+        assertEquals(remoteFinanceFixture, s.profiles.first { it.id == "b" }.config)
 
         s = s.addProfile("Remote Finance", FilterConfig.blank(), now = 3L, id = "c")
         assertEquals("Remote Finance 2", s.activeProfile!!.name)
@@ -339,7 +374,7 @@ class GenericFiltersProfilesWizardTest {
 
     @Test
     fun switchingActiveProfileGivesDistinctFilteredResults() {
-        var s = ProfileState().addProfile("Administrativa Brno", FilterConfig.defaults(), id = "a")
+        var s = ProfileState().addProfile("Administrativa Brno", brnoAdminFixture, id = "a")
         s = s.addProfile("IT Ostrava", FilterConfig.blank().copy(
             selectedRegions = listOf(CzechRegion.MORAVSKOSLEZSKY.id),
             selectedFields = listOf(JobField.IT.id)
@@ -386,7 +421,7 @@ class GenericFiltersProfilesWizardTest {
     @Test
     fun profileStateSerializationRoundTrip() {
         var s = ProfileState().addProfile("Administrativa\tBrno", FilterConfig.defaults(), now = 10L, id = "a")
-        s = s.addProfile("Remote Finance", FilterPreset.REMOTE_FINANCE.config(), now = 11L, id = "b")
+        s = s.addProfile("Remote Finance", remoteFinanceFixture, now = 11L, id = "b")
         s = s.addProfile("Od nuly", FilterConfig.blank(), now = 12L, id = "c").switchTo("a")
         val restored = ProfileState.deserialize(s.serialize())!!
         assertEquals(s, restored)

@@ -433,16 +433,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) = viewModelScope.launch {
         if (editId == null) {
             val created = repo.createProfile(name, config, backgroundCheckEnabled)
-            _statusBanner.value = "Nové hledání „" + created.name + "“ bylo vytvořeno a aktivováno."
+            _statusBanner.value = "Nové hledání „" + created.name + "“ bylo vytvořeno — stahuji čerstvé nabídky…"
+            checkNow()
         } else {
+            val before = repo.getProfileState()
+            val prevConfig = before.profiles.firstOrNull { it.id == editId }?.config
+            val isEditingActive = before.activeProfile?.id == editId
             repo.saveProfileEdit(editId, name, config, backgroundCheckEnabled)
-            _statusBanner.value = "Hledání „" + name.trim().ifEmpty { "Moje hledání" } + "“ bylo uloženo."
+            val queryChanged = prevConfig != null && prevConfig != config
+            if (isEditingActive && queryChanged) {
+                _statusBanner.value = "Hledání „" + name.trim().ifEmpty { "Moje hledání" } + "“ uloženo — stahuji čerstvé nabídky…"
+                checkNow()
+            } else {
+                _statusBanner.value = "Hledání „" + name.trim().ifEmpty { "Moje hledání" } + "“ bylo uloženo."
+            }
         }
     }
 
     fun switchProfile(id: String) = viewModelScope.launch {
         repo.switchProfile(id)
         refreshNextCheckSchedule()
+        if (id != ProfileState.AUTOMATIC_SEARCH_ID && repo.getMatchingJobsSync().isEmpty()) {
+            checkNow()
+        }
     }
     fun setProfileBackgroundCheckEnabled(id: String, enabled: Boolean) = viewModelScope.launch {
         repo.setProfileBackgroundCheckEnabled(id, enabled)
@@ -455,7 +468,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetFiltersToDefaults() = viewModelScope.launch {
         repo.resetFilterConfigToDefaults()
-        _statusBanner.value = "Výchozí filtry byly obnoveny."
+        _statusBanner.value = "Filtry byly vymazány."
     }
 
     fun updateAppSettings(transform: (AppSettings) -> AppSettings) = viewModelScope.launch {

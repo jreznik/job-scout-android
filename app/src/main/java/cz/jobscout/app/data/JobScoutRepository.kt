@@ -308,7 +308,7 @@ class JobScoutRepository(context: Context) {
 
     suspend fun skipWizard() {
         mutateProfiles {
-            if (it.profiles.isEmpty()) it.addProfile("Moje hledání", FilterConfig.defaults()) else it.completeWizard()
+            if (it.profiles.isEmpty()) it.addProfile("Moje hledání", FilterConfig.blank()) else it.completeWizard()
         }
     }
 
@@ -533,7 +533,7 @@ class JobScoutRepository(context: Context) {
     fun rotateMcpToken(): String = mcpTokenStore.rotateToken()
     fun getAppVersionName(): String = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-    }.getOrNull().orEmpty().ifBlank { "0.8.0" }
+    }.getOrNull().orEmpty().ifBlank { "0.9.0" }
     suspend fun countUnreadMatching(): Int = jobDao.countUnreadMatching()
 
     suspend fun saveFilterConfig(config: FilterConfig) {
@@ -541,9 +541,9 @@ class JobScoutRepository(context: Context) {
     }
 
     suspend fun resetFilterConfigToDefaults(): FilterConfig {
-        val defaults = FilterConfig.defaults()
-        saveFilterConfig(defaults)
-        return defaults
+        val blank = FilterConfig.blank()
+        saveFilterConfig(blank)
+        return blank
     }
 
     suspend fun saveAppSettings(settings: AppSettings) {

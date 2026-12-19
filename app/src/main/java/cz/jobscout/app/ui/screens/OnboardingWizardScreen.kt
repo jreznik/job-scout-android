@@ -92,7 +92,7 @@ object OnboardingWizardPolicy {
 
 data class OnboardingSearchDraft(
     val keywords: String = "",
-    val city: String = "Brno",
+    val city: String = "",
     val homeOfficePreferred: Boolean = false,
     val partTimePreferred: Boolean = false
 )
@@ -147,13 +147,13 @@ object OnboardingSampleData {
 
     fun prefillSearchDraft(profile: WorkProfileSnapshot?): OnboardingSearchDraft {
         if (profile == null || !profile.hasWorkData()) {
-            return OnboardingSearchDraft(keywords = "", city = "Brno")
+            return OnboardingSearchDraft(keywords = "", city = "")
         }
         val kwParts = buildList {
             if (profile.lastOrTargetRole.isNotBlank()) add(profile.lastOrTargetRole)
             else addAll(profile.skills.take(3))
         }
-        val city = profile.preferredLocations.firstOrNull { it.isNotBlank() } ?: "Brno"
+        val city = profile.preferredLocations.firstOrNull { it.isNotBlank() }.orEmpty()
         val ho = profile.preferredRemoteMode == PreferredRemoteMode.HYBRID ||
             profile.preferredRemoteMode == PreferredRemoteMode.REMOTE
         val partTime = profile.preferredContractTypes.any {
@@ -196,7 +196,7 @@ object OnboardingSampleData {
             fieldFilterEnabled = kwList.isNotEmpty(),
             selectedFields = emptyList(),
             fieldKeywords = kwList,
-            customPositiveKeywords = kwList,
+            customPositiveKeywords = emptyList(),
             salaryFilterEnabled = false,
             requireStatedSalary = false
         )
@@ -236,7 +236,7 @@ fun OnboardingWizardScreen(
     val workProfile = remember(userProfile) { userProfile?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY }
 
     var keywords by rememberSaveable { mutableStateOf("") }
-    var city by rememberSaveable { mutableStateOf("Brno") }
+    var city by rememberSaveable { mutableStateOf("") }
     var homeOfficePreferred by rememberSaveable { mutableStateOf(false) }
     var partTimePreferred by rememberSaveable { mutableStateOf(false) }
     var userEditedSearch by rememberSaveable { mutableStateOf(false) }

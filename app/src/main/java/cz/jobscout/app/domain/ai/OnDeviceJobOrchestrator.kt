@@ -187,6 +187,22 @@ object OnDeviceJobOrchestrator {
             highlights += "Obor: " + detectedFields.distinct().mapNotNull { JobField.byId(it)?.label }.joinToString(", ")
         }
 
+        // Extract explicit role / job-title / skill keywords for roles outside the 8 fixed fields
+        // (e.g. kuchař, barista, elektrikář, řidič) or specific tech terms (e.g. Python, Kotlin).
+        val extractedRoleKeywords = extractFreeformRoleKeywords(
+            rawPrompt = raw,
+            detectedFields = detectedFields,
+            matchedCities = cfg.localityCities + listOfNotNull(cfg.residenceName.takeIf { it.isNotBlank() }),
+            matchedRegionIds = cfg.selectedRegions
+        )
+        if (extractedRoleKeywords.isNotEmpty()) {
+            cfg = cfg.copy(
+                fieldFilterEnabled = true,
+                fieldKeywords = (cfg.fieldKeywords + extractedRoleKeywords).distinct()
+            )
+            highlights += "Pozice / slova: " + extractedRoleKeywords.joinToString(", ")
+        }
+
         if (folded.contains("bez agentur") || folded.contains("ne agentur") || folded.contains("primo od firm")) {
             cfg = cfg.copy(excludeAgencies = true)
             highlights += "Bez agentur"
@@ -205,11 +221,18 @@ object OnDeviceJobOrchestrator {
         }
 
         val suggestedName = buildString {
+            val roleLabel = extractedRoleKeywords.firstOrNull()?.replaceFirstChar { it.uppercase() }
             val fieldLabel = detectedFields.firstOrNull()?.let { JobField.byId(it)?.label }
+            val mainLabel = when {
+                !roleLabel.isNullOrBlank() && detectedFields.isEmpty() -> roleLabel
+                !fieldLabel.isNullOrBlank() -> fieldLabel
+                !roleLabel.isNullOrBlank() -> roleLabel
+                else -> null
+            }
             val placeLabel = cfg.residenceName.ifBlank {
                 cfg.localityCities.firstOrNull()?.replaceFirstChar { it.uppercase() }.orEmpty()
             }
-            if (!fieldLabel.isNullOrBlank()) append(fieldLabel)
+            if (!mainLabel.isNullOrBlank()) append(mainLabel)
             if (placeLabel.isNotBlank()) {
                 if (isNotEmpty()) append(" – ")
                 append(placeLabel)
@@ -223,6 +246,81 @@ object OnDeviceJobOrchestrator {
             extractedHighlights = if (highlights.isEmpty()) listOf("Obecný profil bez omezení") else highlights,
             usedOnDeviceLlm = false
         )
+    }
+
+    private val NL_STOP_WORDS = setOf(
+        "hledam", "hledat", "hleda", "chci", "chtel", "chtela", "bych", "rad", "rada", "mam", "zajem",
+        "praci", "prace", "pracovni", "pozici", "pozice", "nabidku", "nabidky", "misto", "obor", "oboru",
+        "jako", "pro", "bez", "jen", "pouze", "idealne", "spis", "spise", "klidne", "mozna", "taky", "take",
+        "nebo", "ale", "proto", "kolem", "okruhu", "okoli", "kraj", "kraji", "mesto", "meste", "cela", "cr",
+        "dalku", "remote", "full", "home", "office", "hybrid", "hybridni", "domova", "domu", "plne",
+        "hpp", "uvazek", "uvazku", "plny", "castecny", "castecnem", "zkraceny", "zkracenem", "polovicni",
+        "part", "time", "hlavni", "pomer", "ico", "zivnost", "brigada", "brigadu", "dpp", "dpc",
+        "mzda", "mzdu", "plat", "kc", "czk", "tis", "tisic", "alespon", "aspon", "nad", "min", "minimalne",
+        "smen", "smeny", "smenny", "ranni", "agentur", "agentury", "primo", "firem", "firmy",
+        "rp", "ridicak", "ridicsky", "prukaz", "nemciny", "nemcina", "nemcinu", "anglictina", "anglictiny",
+        "km", "do", "od", "ve", "na", "ze", "se", "ke", "po", "za", "pri", "pred", "pod", "mezi", "u", "v", "s", "z", "o", "k", "a", "i",
+        "nechci", "musim", "musi", "platit", "vyhoda", "vyloucit", "nejlepe", "hlavne", "kdekoli", "kdekoliv"
+    )
+
+    private val SPECIFIC_TECH_OR_ROLE_KEEP = setOf(
+        "python", "kotlin", "java", "devops", "android", "ios", "react", "angular", "typescript", "javascript",
+        "sql", "sap", "seo", "ppc", "audit", "controlling", "compliance", "grc", "cybersecurity", "kyberbezpecnost",
+        "scrum", "qa", "tester", "linux", "cloud", "aws", "azure", "docker", "kubernetes"
+    )
+
+    private fun extractFreeformRoleKeywords(
+        rawPrompt: String,
+        detectedFields: List<String>,
+        matchedCities: List<String>,
+        matchedRegionIds: List<String>
+    ): List<String> {
+        val normalizedCityPrompt = normalizeCzechCityCase(rawPrompt)
+        val cityFoldedSet = buildSet {
+            matchedCities.forEach { c ->
+                JobDeduplicator.stripDiacritics(c.lowercase()).split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 2 }
+                    .forEach { add(it) }
+            }
+            matchedRegionIds.mapNotNull { CzechRegion.byId(it) }.forEach { reg ->
+                JobDeduplicator.stripDiacritics(reg.label.lowercase()).split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 2 }
+                    .forEach { add(it) }
+            }
+        }
+        val rawTokens = Regex("""[a-zA-ZáčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ0-9+#]+""")
+            .findAll(rawPrompt)
+            .map { it.value }
+            .toList()
+        val normTokens = Regex("""[a-zA-ZáčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ0-9+#]+""")
+            .findAll(normalizedCityPrompt)
+            .map { JobDeduplicator.stripDiacritics(it.value.lowercase()) }
+            .toSet()
+
+        val result = mutableListOf<String>()
+        for (token in rawTokens) {
+            val folded = JobDeduplicator.stripDiacritics(token.lowercase())
+            if (folded.length < 2) continue
+            if (folded.all { it.isDigit() } || Regex("""^d+(?:k|km|tis)$""").matches(folded)) continue
+            if (folded in NL_STOP_WORDS) continue
+            if (folded in cityFoldedSet) continue
+            // Skip declined forms of matched cities (e.g. "ostravě" when city is "ostrava", "praze" -> "praha")
+            if (cityFoldedSet.any { city ->
+                    (city.length >= 4 && folded.startsWith(city.take(city.length - 1))) ||
+                        (city == "praha" && (folded == "praze" || folded == "prahy" || folded == "prahu")) ||
+                        (city == "plzen" && folded.startsWith("plzn")) ||
+                        (city == "brno" && (folded == "brne" || folded == "brna" || folded == "brnu"))
+                }
+            ) continue
+            if (detectedFields.isNotEmpty() && folded !in SPECIFIC_TECH_OR_ROLE_KEEP) continue
+            // Avoid keeping single-word city names even if CzechCities normalized them
+            if (folded !in normTokens && cityFoldedSet.isNotEmpty()) continue
+            val cleaned = token.trim()
+            if (cleaned.isNotEmpty() && result.none { JobDeduplicator.stripDiacritics(it.lowercase()) == folded }) {
+                result += cleaned
+            }
+        }
+        return result.take(4)
     }
 
     private fun normalizeCzechCityCase(text: String): String {
