@@ -240,7 +240,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val appVersionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.7.1"
+        }.getOrNull() ?: "0.7.2"
     }
     if (showAbout) {
         AboutDialog(

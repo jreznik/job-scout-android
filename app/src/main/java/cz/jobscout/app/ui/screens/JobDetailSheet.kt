@@ -212,14 +212,6 @@ fun JobDetailSheet(
                         tint = ScoutColors.InkMuted
                     )
                 }
-                IconButton(onClick = onToggleFavorite) {
-                    val inProcess = processItem != null || currentJob.isFavorite
-                    Icon(
-                        imageVector = if (inProcess) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (inProcess) "V procesu" else "Zajímá mě",
-                        tint = if (inProcess) ScoutColors.ForestPrimary else ScoutColors.InkMuted
-                    )
-                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -587,30 +579,21 @@ fun JobDetailSheet(
                     }
                 }
 
-                // 7. Secondary actions (Hide / Blacklist company)
+                // 7. Primary decision bar (single place to mark Nezajímá / Zajímá mě)
+                HorizontalDivider(color = ScoutColors.CardBorder)
+                InterestActionBar(
+                    selected = processItem != null || currentJob.isFavorite,
+                    selectedLabel = interestSelectedLabel(processItem),
+                    onDislike = onHide,
+                    onLike = onToggleFavorite
+                )
+
+                // 8. Secondary actions (Hide / Blacklist company)
                 HorizontalDivider(color = ScoutColors.CardBorder)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onHide,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ScoutColors.CardBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text("✕ Nezajímá", color = ScoutColors.InkMuted)
-                    }
-                    if (processItem == null) {
-                        OutlinedButton(
-                            onClick = onToggleFavorite,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("♥ Zajímá mě", color = ScoutColors.ForestPrimary)
-                        }
-                    }
                     if (currentJob.company.isNotBlank()) {
                         TextButton(onClick = { onBlacklistCompany(currentJob.company) }) {
                             Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.InkMuted)

@@ -1040,14 +1040,6 @@ private fun JobCard(
                         color = ScoutColors.InkMuted
                     )
                 }
-                val inProcess = processItem != null || job.isFavorite
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        imageVector = if (inProcess) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (inProcess) "V procesu" else "Zajímá mě",
-                        tint = if (inProcess) ScoutColors.ForestPrimary else ScoutColors.InkMuted
-                    )
-                }
             }
 
             val badges = buildList {
@@ -1131,60 +1123,12 @@ private fun JobCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onHide,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, ScoutColors.CardBorder),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = ScoutColors.InkMuted
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text("Nezajímá", color = ScoutColors.InkPrimary, style = MaterialTheme.typography.labelLarge)
-                }
-                if (processItem == null) {
-                    Button(
-                        onClick = onToggleFavorite,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ScoutColors.ForestLight,
-                            contentColor = ScoutColors.ForestDark
-                        ),
-                        border = BorderStroke(1.dp, ScoutColors.ForestBorder),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = ScoutColors.ForestPrimary
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text("Zajímá mě", color = ScoutColors.ForestDark, style = MaterialTheme.typography.labelLarge)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onOpenProcessDetail,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(processItem.stageDisplayLabelCz, color = ScoutColors.ForestPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                }
-            }
+            InterestActionBar(
+                selected = processItem != null || job.isFavorite,
+                selectedLabel = interestSelectedLabel(processItem),
+                onDislike = onHide,
+                onLike = { if (processItem != null) onOpenProcessDetail() else onToggleFavorite() }
+            )
         }
     }
 }
