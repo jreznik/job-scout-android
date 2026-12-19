@@ -237,9 +237,14 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
             }
         }
     }
+    val appVersionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "0.7.1"
+    }
     if (showAbout) {
         AboutDialog(
-            versionName = "0.6",
+            versionName = appVersionName,
             onDismiss = {
                 manualAboutOpen = false
                 startupAboutOpen = false

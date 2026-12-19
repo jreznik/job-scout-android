@@ -29,7 +29,9 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -165,6 +167,24 @@ fun SettingsScreen(
     ) {
         item {
             Text("Nastavení", style = MaterialTheme.typography.headlineMedium)
+        }
+
+        // PROFIL A UČENÍ
+        item {
+            SettingsSectionHeader("Můj profil")
+            Spacer(Modifier.height(6.dp))
+            UserProfileSettingsCard(userProfile = userProfile, onOpenUserProfile = onOpenUserProfile)
+        }
+        item {
+            SettingsSectionHeader("Učení preferencí")
+            Spacer(Modifier.height(6.dp))
+            LearningSettingsCard(
+                appSettings = appSettings,
+                learnedPreference = learnedPreference,
+                onUpdateLearningSettings = onUpdateLearningSettings,
+                onOpenAutomaticInfo = onOpenAutomaticInfo,
+                onResetLearned = onResetLearned
+            )
         }
 
         // 0. VZHLED
@@ -696,5 +716,149 @@ private fun SettingsToggleRow(
             onCheckedChange = onCheckedChange,
             colors = JobScoutSwitchDefaults.colors()
         )
+    }
+}
+
+
+@Composable
+private fun UserProfileSettingsCard(
+    userProfile: UserProfileEntity?,
+    onOpenUserProfile: () -> Unit
+) {
+    val active = userProfile != null && !userProfile.optedOut
+    val work = remember(userProfile) { userProfile?.toWorkProfileSnapshot() }
+    val hasData = active && work?.hasWorkData() == true
+    SettingsGroupCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasData) {
+                Text(
+                    work.lastOrTargetRole.ifBlank { "Profil je nastavený" },
+                    style = MaterialTheme.typography.titleMedium
+                )
+                val parts = buildList {
+                    if (work.preferredLocations.isNotEmpty()) add(work.preferredLocations.take(2).joinToString(", "))
+                    if (work.skills.isNotEmpty()) add("dovednosti: ${work.skills.size}")
+                    if (work.languages.isNotEmpty()) add("jazyky: ${work.languages.size}")
+                }
+                if (parts.isNotEmpty()) {
+                    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = ScoutColors.InkMuted)
+                }
+                val source = userProfile.importSource.uppercase(Locale.ROOT)
+                val badge = when {
+                    source.contains("LINKEDIN") -> "Z LinkedInu"
+                    source.contains("CV") || source.contains("PDF") || source.contains("DOCX") || source.contains("TXT") -> "Z CV"
+                    else -> null
+                }
+                if (badge != null) {
+                    Surface(shape = RoundedCornerShape(50), color = ScoutColors.ForestLight) {
+                        Text(
+                            badge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ScoutColors.ForestDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text(
+                    "Uloženo jen v telefonu. Jméno, věk ani pohlaví nikdy neovlivňují hodnocení.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ScoutColors.InkMuted
+                )
+            } else {
+                Text(
+                    if (userProfile?.optedOut == true) "Profil je vypnutý" else "Profil zatím není nastavený",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    "Volitelný lokální profil pro lepší doporučení a předvyplnění hledání. Jméno, věk ani pohlaví nikdy neovlivňují hodnocení.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ScoutColors.InkMuted
+                )
+            }
+            FilledTonalButton(onClick = onOpenUserProfile) {
+                Text(if (hasData) "Otevřít profil" else "Nastavit profil")
+            }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class) private fun LearningSettingsCard(
+    appSettings: AppSettings,
+    learnedPreference: LearnedPreferenceEntity?,
+    onUpdateLearningSettings: (Boolean, Boolean) -> Unit,
+    onOpenAutomaticInfo: () -> Unit,
+    onResetLearned: () -> Unit
+) {
+    var confirmReset by remember { mutableStateOf(false) }
+    val likes = learnedPreference?.positiveCount ?: 0
+    val dislikes = learnedPreference?.negativeCount ?: 0
+    SettingsGroupCard {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LearningToggleRow(
+                title = "Učit se z mých voleb ❤️ / ✕",
+                subtitle = "Podle toho, co označíš, se nabídky řadí tak, aby ti víc seděly.",
+                checked = appSettings.learningEnabled,
+                enabled = true,
+                onCheckedChange = { onUpdateLearningSettings(it, appSettings.learningAffectsManualSearchRanking) }
+            )
+            LearningToggleRow(
+                title = "Upravovat pořadí i v ručních hledáních",
+                subtitle = "Jinak se učení projeví jen v hledání Automatické.",
+                checked = appSettings.learningAffectsManualSearchRanking,
+                enabled = appSettings.learningEnabled,
+                onCheckedChange = { onUpdateLearningSettings(appSettings.learningEnabled, it) }
+            )
+            HorizontalDivider(color = ScoutColors.CardBorder)
+            Text(
+                if (likes + dislikes == 0) "Zatím žádné volby. Začni označovat nabídky ❤️ nebo ✕."
+                else "Naučeno z tvých voleb: ❤️ $likes · ✕ $dislikes",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ScoutColors.InkMuted
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenAutomaticInfo) { Text("Jak funguje Automatické") }
+                TextButton(
+                    onClick = { confirmReset = true },
+                    enabled = likes + dislikes > 0 || learnedPreference != null,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Smazat naučená data") }
+            }
+        }
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Smazat naučená data?") },
+            text = {
+                Text("Smažou se jen naučené preference z tvých voleb ❤️ / ✕. Uložené nabídky ani nic ve V procesu se nezmění.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmReset = false; onResetLearned() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Smazat") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Zrušit") } }
+        )
+    }
+}
+
+@Composable
+private fun LearningToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val alpha = if (enabled) 1f else 0.55f
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted.copy(alpha = alpha))
+        }
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange, colors = JobScoutSwitchDefaults.colors())
     }
 }
