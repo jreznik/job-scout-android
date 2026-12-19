@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,6 +57,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
+import cz.jobscout.app.data.db.UserProfileEntity
+import cz.jobscout.app.data.model.WorkProfileSnapshot
+import cz.jobscout.app.data.model.toWorkProfileSnapshot
+import cz.jobscout.app.domain.profile.CvAiTailoringAdvice
+import cz.jobscout.app.domain.profile.CvTailoringAdvisor
 import cz.jobscout.app.domain.process.ProcessItem
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
@@ -93,7 +99,11 @@ fun JobDetailSheet(
     activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
     onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null,
     localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
-    onResetLocalGemmaCrashGuard: () -> Unit = {}
+    onResetLocalGemmaCrashGuard: () -> Unit = {},
+    userProfile: UserProfileEntity? = null,
+    onOpenUserProfile: (() -> Unit)? = null,
+    cachedCvAdvice: CvAiTailoringAdvice? = null,
+    onGenerateCvAdviceWithAi: (suspend (JobListingEntity, Boolean) -> CvAiTailoringAdvice)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -105,6 +115,13 @@ fun JobDetailSheet(
     var fullDescTried by remember(job.id) { mutableStateOf(job.fullDescription.isNotBlank()) }
     var expandFullDesc by remember(job.id) { mutableStateOf(false) }
     var expandMatchSources by remember(job.id) { mutableStateOf(false) }
+    var expandCvTailoring by remember(job.id) { mutableStateOf(job.isFavorite || processItem != null) }
+    val workProfile = remember(userProfile) { userProfile?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY }
+    val cvAnalysis = remember(workProfile, currentJob.id, currentJob.fullDescription, currentJob.snippet) {
+        CvTailoringAdvisor.analyze(workProfile, currentJob)
+    }
+    var cvAiAdvice by remember(job.id, cachedCvAdvice) { mutableStateOf(cachedCvAdvice) }
+    var isGeneratingCvAdvice by remember(job.id) { mutableStateOf(false) }
 
     var jargon by remember(job.id, currentJob.fullDescription, currentJob.snippet, currentJob.salaryText) {
         mutableStateOf(OnDeviceJobOrchestrator.evaluateHrJargon(currentJob))
@@ -497,6 +514,256 @@ fun JobDetailSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = ScoutColors.InkMuted
                         )
+                    }
+                }
+
+                // 5b. Job-specific CV tailoring tips (offline + optional AI)
+                HorizontalDivider(color = ScoutColors.CardBorder)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ScoutColors.PaperBg,
+                    border = BorderStroke(1.dp, ScoutColors.CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandCvTailoring = !expandCvTailoring },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Tipy pro tvoje CV k této pozici",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ScoutColors.InkPrimary
+                                )
+                                if (!expandCvTailoring && workProfile.hasWorkData() && cvAnalysis.totalJobSignals > 0) {
+                                    Text(
+                                        text = cvAnalysis.summaryCz,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ScoutColors.ForestDark
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = if (expandCvTailoring) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (expandCvTailoring) "Sbalit tipy pro CV" else "Rozbalit tipy pro CV",
+                                tint = ScoutColors.InkMuted
+                            )
+                        }
+
+                        if (expandCvTailoring) {
+                            if (!workProfile.hasWorkData()) {
+                                Text(
+                                    text = "Nahraj CV, propoj LinkedIn nebo vyplň pár dovedností v profilu a ukážu ti, co u téhle pozice v CV vypíchnout.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ScoutColors.InkMuted
+                                )
+                                if (onOpenUserProfile != null) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenUserProfile()
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Nastavit profil / nahrát CV")
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ScoutColors.ForestLight,
+                                    border = BorderStroke(1.dp, ScoutColors.ForestBorder)
+                                ) {
+                                    Text(
+                                        text = cvAnalysis.summaryCz,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ScoutColors.ForestDark,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+
+                                if (cvAnalysis.matchedHighlights.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text(
+                                            text = "Co už máš a dej v CV nahoru",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ScoutColors.ForestDark
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            cvAnalysis.matchedHighlights.forEach { item ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = ScoutColors.ForestLight,
+                                                    border = BorderStroke(1.dp, ScoutColors.ForestBorder)
+                                                ) {
+                                                    Text(
+                                                        text = "✓ " + item,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = ScoutColors.ForestDark,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (cvAnalysis.missingKeywords.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text(
+                                            text = "Co v inzerátu zmiňují a v profilu chybí",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ScoutColors.SalaryInk
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            cvAnalysis.missingKeywords.forEach { item ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = ScoutColors.SalaryBg,
+                                                    border = BorderStroke(1.dp, ScoutColors.SalaryBorder)
+                                                ) {
+                                                    Text(
+                                                        text = item,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = ScoutColors.SalaryInk,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (cvAnalysis.practicalTip.isNotBlank()) {
+                                    Text(
+                                        text = cvAnalysis.practicalTip,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ScoutColors.InkPrimary
+                                    )
+                                }
+
+                                val advice = cvAiAdvice
+                                if (advice != null && advice.hasContent && advice.engine.isModel) {
+                                    HorizontalDivider(color = ScoutColors.CardBorder)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = AiBadgeColors.Bg,
+                                            border = BorderStroke(1.dp, AiBadgeColors.Border)
+                                        ) {
+                                            Text(
+                                                text = "✦ Doporučení z AI (" + advice.modelId.ifBlank { advice.engine.shortLabel } + ")",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = AiBadgeColors.Ink,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        if (activeAiResolution.ready && onGenerateCvAdviceWithAi != null) {
+                                            TextButton(
+                                                onClick = {
+                                                    if (isGeneratingCvAdvice) return@TextButton
+                                                    isGeneratingCvAdvice = true
+                                                    scope.launch {
+                                                        try {
+                                                            cvAiAdvice = onGenerateCvAdviceWithAi(currentJob, true)
+                                                        } catch (t: Throwable) {
+                                                            cvAiAdvice = CvAiTailoringAdvice(errorCz = "AI doporučení selhalo: " + (t.message?.take(120) ?: "neznámá chyba"))
+                                                        } finally {
+                                                            isGeneratingCvAdvice = false
+                                                        }
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("Obnovit", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestPrimary)
+                                            }
+                                        }
+                                    }
+                                    if (advice.introHighlights.isNotEmpty()) {
+                                        Text("Co vypíchnout do úvodu CV", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ScoutColors.InkPrimary)
+                                        advice.introHighlights.forEach { bullet ->
+                                            Text("• " + bullet, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkPrimary, modifier = Modifier.padding(start = 4.dp))
+                                        }
+                                    }
+                                    if (advice.experienceTweaks.isNotEmpty()) {
+                                        Text("Jak upravit popis zkušeností", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ScoutColors.InkPrimary)
+                                        advice.experienceTweaks.forEach { bullet ->
+                                            Text("• " + bullet, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkPrimary, modifier = Modifier.padding(start = 4.dp))
+                                        }
+                                    }
+                                    if (advice.gapSuggestions.isNotEmpty()) {
+                                        Text("Co případně doplnit", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ScoutColors.InkPrimary)
+                                        advice.gapSuggestions.forEach { bullet ->
+                                            Text("• " + bullet, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkPrimary, modifier = Modifier.padding(start = 4.dp))
+                                        }
+                                    }
+                                } else {
+                                    if (!advice?.errorCz.isNullOrBlank()) {
+                                        Text(
+                                            text = advice.errorCz.orEmpty(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ScoutColors.WarnInk
+                                        )
+                                    }
+                                    if (activeAiResolution.ready && onGenerateCvAdviceWithAi != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (isGeneratingCvAdvice) return@OutlinedButton
+                                                isGeneratingCvAdvice = true
+                                                scope.launch {
+                                                    try {
+                                                        cvAiAdvice = onGenerateCvAdviceWithAi(currentJob, false)
+                                                    } catch (t: Throwable) {
+                                                        cvAiAdvice = CvAiTailoringAdvice(errorCz = "AI doporučení selhalo: " + (t.message?.take(120) ?: "neznámá chyba"))
+                                                    } finally {
+                                                        isGeneratingCvAdvice = false
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, AiBadgeColors.Border),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (isGeneratingCvAdvice) {
+                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AiBadgeColors.Ink)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("Připravuji doporučení pomocí AI…", color = AiBadgeColors.Ink)
+                                            } else {
+                                                Text("✦ Jak upravit CV pro tuto pozici pomocí AI", color = AiBadgeColors.Ink)
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "V Nastavení si můžeš zapnout lokální nebo cloudovou AI pro podrobnější návrhy úprav CV.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ScoutColors.InkMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

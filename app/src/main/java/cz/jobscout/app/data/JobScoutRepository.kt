@@ -15,6 +15,8 @@ import cz.jobscout.app.data.model.WorkProfileSnapshot
 import cz.jobscout.app.data.model.toWorkProfileSnapshot
 import cz.jobscout.app.domain.learning.PreferenceLearningEngine
 import cz.jobscout.app.domain.profile.LinkedInFetchResult
+import cz.jobscout.app.domain.profile.CvAiTailoringAdvice
+import cz.jobscout.app.domain.profile.CvTailoringAdvisor
 import cz.jobscout.app.domain.profile.LinkedInProfileFetcher
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
@@ -1271,6 +1273,38 @@ class JobScoutRepository(context: Context) {
             fullDescriptionFetchedAt = now,
             contractType = effectiveContract
         )
+    }
+
+    private val cvTailoringCache = ConcurrentHashMap<String, CvAiTailoringAdvice>()
+
+    fun getCachedCvTailoringAdvice(jobId: String, workProfile: WorkProfileSnapshot): CvAiTailoringAdvice? {
+        if (!workProfile.hasWorkData()) return null
+        val key = jobId + ":" + CvTailoringAdvisor.profileFingerprint(workProfile)
+        return cvTailoringCache[key]
+    }
+
+    suspend fun generateCvTailoringAdvice(
+        job: JobListingEntity,
+        forceRefresh: Boolean = false
+    ): CvAiTailoringAdvice {
+        val workProfile = userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+        if (!workProfile.hasWorkData()) {
+            return CvAiTailoringAdvice(
+                errorCz = "Nejprve vyplň alespoň pár dovedností nebo nahraj CV v sekci Můj profil."
+            )
+        }
+        val cacheKey = job.id + ":" + CvTailoringAdvisor.profileFingerprint(workProfile)
+        if (!forceRefresh) {
+            cvTailoringCache[cacheKey]?.let { return it }
+        }
+        val latest = jobDao.getById(job.id) ?: job
+        val advice = AiTaskExecutors.generateCvTailoringAdvice(workProfile, latest, aiInferenceRouter)
+        if (advice.hasContent && advice.engine.isModel) {
+            cvTailoringCache[cacheKey] = advice
+            val updated = AiProvenance.record(latest, advice.engine, AiContribution.SUMMARY)
+            jobDao.upsertAll(listOf(updated))
+        }
+        return advice
     }
 
     suspend fun explainJobAndHrJargon(job: JobListingEntity): HrJargonReport {

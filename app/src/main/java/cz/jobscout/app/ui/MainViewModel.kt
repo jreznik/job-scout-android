@@ -9,6 +9,7 @@ import cz.jobscout.app.data.db.InterviewRoundEntity
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.LearnedPreferenceEntity
 import cz.jobscout.app.data.db.UserProfileEntity
+import cz.jobscout.app.domain.profile.CvAiTailoringAdvice
 import cz.jobscout.app.domain.profile.LinkedInFetchResult
 import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.PortalStateEntity
@@ -19,6 +20,7 @@ import cz.jobscout.app.data.model.ApplicationStatus
 import cz.jobscout.app.data.model.InterviewFormat
 import cz.jobscout.app.data.model.ProcessStage
 import cz.jobscout.app.data.model.FilterConfig
+import cz.jobscout.app.data.model.WorkProfileSnapshot
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.ProfileState
@@ -510,6 +512,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return report
     }
 
+
+    fun getCachedCvTailoringAdvice(jobId: String, workProfile: WorkProfileSnapshot): CvAiTailoringAdvice? =
+        repo.getCachedCvTailoringAdvice(jobId, workProfile)
+
+    suspend fun generateCvTailoringAdvice(
+        job: JobListingEntity,
+        forceRefresh: Boolean = false
+    ): CvAiTailoringAdvice {
+        return repo.generateCvTailoringAdvice(job, forceRefresh).also {
+            refreshActiveAiEngine()
+        }
+    }
+
+    /**
+     * Creates (or updates) a saved search from Step 2 of the Onboarding Wizard and runs a live check.
+     * Returns the created/updated profile ID and an optional status/error message.
+     */
+    suspend fun runOnboardingLiveSearch(
+        existingProfileId: String?,
+        name: String,
+        config: FilterConfig
+    ): Pair<String, String?> {
+        val profileId = if (existingProfileId == null) {
+            repo.createProfile(name, config, backgroundCheckEnabled = true).id
+        } else {
+            repo.saveProfileEdit(existingProfileId, name, config, backgroundCheckEnabled = true)
+            repo.switchProfile(existingProfileId)
+            existingProfileId
+        }
+        if (_isChecking.value) return profileId to null
+        _isChecking.value = true
+        _checkProgress.value = null
+        return try {
+            val res = repo.runCheckNow(
+                respectWaitDelay = false,
+                onProgress = { done, total -> _checkProgress.value = CheckProgress(done, total) }
+            )
+            val blocked = res.summaries.count { it.blocked }
+            val msg = if (res.newMatchingCount == 0 && blocked > 0) {
+                "Některé portály vyžadují ověření, ukazuji dostupné nabídky."
+            } else null
+            profileId to msg
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            profileId to ("Nepodařilo se načíst živé nabídky: " + SecretRedactor.redact(t.message ?: "zkontroluj připojení"))
+        } finally {
+            _isChecking.value = false
+            _checkProgress.value = null
+            refreshActiveAiEngine()
+            refreshNextCheckSchedule()
+        }
+    }
     fun clearDataUsage() = viewModelScope.launch {
         repo.clearDataUsage()
         _statusBanner.value = "Statistiky spotřeby dat byly vynulovány."

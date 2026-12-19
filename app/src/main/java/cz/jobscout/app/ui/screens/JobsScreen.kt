@@ -108,6 +108,7 @@ import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.data.model.WorkProfileSnapshot
 import cz.jobscout.app.data.model.toWorkProfileSnapshot
+import cz.jobscout.app.domain.profile.CvAiTailoringAdvice
 import cz.jobscout.app.domain.learning.PreferenceLearningEngine
 import cz.jobscout.app.data.model.SearchProfile
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
@@ -173,7 +174,9 @@ fun JobsScreen(
     onDismissJob: (String) -> Unit = onHideJob,
     onUndoDismissJob: (String) -> Unit = {},
     onOpenAutomaticInfo: () -> Unit = {},
-    onOpenUserProfile: () -> Unit = {}
+    onOpenUserProfile: () -> Unit = {},
+    getCachedCvAdvice: (String, WorkProfileSnapshot) -> CvAiTailoringAdvice? = { _, _ -> null },
+    onGenerateCvAdviceWithAi: (suspend (JobListingEntity, Boolean) -> CvAiTailoringAdvice)? = null
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -322,7 +325,11 @@ fun JobsScreen(
             activeAiResolution = activeAiResolution,
             onExplainJobWithAi = onExplainJobWithAi,
             localAiDiagnostics = localAiDiagnostics,
-            onResetLocalGemmaCrashGuard = onResetLocalGemmaCrashGuard
+            onResetLocalGemmaCrashGuard = onResetLocalGemmaCrashGuard,
+            userProfile = userProfile,
+            onOpenUserProfile = onOpenUserProfile,
+            cachedCvAdvice = getCachedCvAdvice(selected.id, userProfile?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY),
+            onGenerateCvAdviceWithAi = onGenerateCvAdviceWithAi
         )
     }
 

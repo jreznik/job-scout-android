@@ -8,6 +8,8 @@ import cz.jobscout.app.data.model.EducationLevel
 import cz.jobscout.app.data.model.PreferredRemoteMode
 import cz.jobscout.app.data.model.WorkProfileSnapshot
 import cz.jobscout.app.domain.profile.CvProfileExtractor
+import cz.jobscout.app.domain.profile.CvAiTailoringAdvice
+import cz.jobscout.app.domain.profile.CvTailoringAdvisor
 import cz.jobscout.app.domain.profile.ExtractedCvProfile
 import cz.jobscout.app.data.model.EmploymentType
 import cz.jobscout.app.data.model.FilterConfig
@@ -680,9 +682,134 @@ object AiTaskExecutors {
             }
         }
     }
+
+    /**
+     * Builds the prompt for job-specific CV tailoring advice.
+     * ANTI-DISCRIMINATION GUARANTEE: Structurally accepts ONLY [WorkProfileSnapshot],
+     * so name, age, gender, and contact details can never enter the prompt.
+     */
+    fun buildCvTailoringPrompt(
+        workProfile: WorkProfileSnapshot,
+        job: JobListingEntity
+    ): String {
+        val offline = CvTailoringAdvisor.analyze(workProfile, job)
+        val sb = StringBuilder()
+        sb.appendLine("=== PRACOVNÍ PROFIL UCHAZEČE (bez osobních údajů) ===")
+        if (workProfile.lastOrTargetRole.isNotBlank()) {
+            sb.appendLine("Cílová / poslední pozice: " + AiPromptGuard.sanitizeAiText(workProfile.lastOrTargetRole, 100))
+        }
+        if (workProfile.educationLevel != EducationLevel.NONE) {
+            sb.appendLine("Vzdělání: " + workProfile.educationLevel.labelCz)
+        }
+        if (workProfile.skills.isNotEmpty()) {
+            sb.appendLine("Dovednosti: " + workProfile.skills.take(15).joinToString(", ") { AiPromptGuard.sanitizeAiText(it, 45) })
+        }
+        if (workProfile.languages.isNotEmpty()) {
+            sb.appendLine("Jazyky: " + workProfile.languages.take(6).joinToString(", ") { AiPromptGuard.sanitizeAiText(it, 30) })
+        }
+        if (workProfile.licenses.isNotEmpty()) {
+            sb.appendLine("Oprávnění: " + workProfile.licenses.take(8).joinToString(", ") { AiPromptGuard.sanitizeAiText(it, 40) })
+        }
+        if (offline.matchedHighlights.isNotEmpty()) {
+            sb.appendLine("Už nalezené shody: " + offline.matchedHighlights.joinToString(", "))
+        }
+        if (offline.missingKeywords.isNotEmpty()) {
+            sb.appendLine("Požadavky z inzerátu chybějící v profilu: " + offline.missingKeywords.joinToString(", "))
+        }
+        sb.appendLine()
+        val jobBody = buildString {
+            appendLine("Pozice: " + job.title)
+            if (job.company.isNotBlank()) appendLine("Firma: " + job.company)
+            if (job.location.isNotBlank()) appendLine("Lokalita: " + job.location)
+            if (job.contractType.isNotBlank()) appendLine("Úvazek: " + job.contractType)
+            if (job.hasHomeOffice) appendLine("Home office: ano")
+            appendLine("Popis:")
+            appendLine(job.fullDescription.ifBlank { job.snippet })
+        }
+        sb.append(AiPromptGuard.wrapUntrusted("job_posting", jobBody, 3500))
+        return sb.toString().trim()
+    }
+
+    /**
+     * Generates concrete Czech CV tailoring recommendations for a specific job posting.
+     * Strictly uses [WorkProfileSnapshot] (no name, age, gender, or contact info).
+     */
+    suspend fun generateCvTailoringAdvice(
+        workProfile: WorkProfileSnapshot,
+        job: JobListingEntity,
+        router: AiInferenceRouter,
+        budget: CheckBudget? = null
+    ): CvAiTailoringAdvice {
+        if (!workProfile.hasWorkData()) {
+            return CvAiTailoringAdvice(
+                errorCz = "Nejprve vyplň alespoň pár dovedností nebo nahraj CV v sekci Můj profil."
+            )
+        }
+        val resolution = router.resolveActiveEngine()
+        if (!resolution.ready) {
+            return CvAiTailoringAdvice(
+                errorCz = resolution.statusNoteCz.ifBlank { "AI není k dispozici — používá se offline porovnání." }
+            )
+        }
+        val systemPrompt = "Jsi praktický kariérní průvodce pro český pracovní trh. " +
+            "Piš česky, tykej, klidným a lidským tónem, genderově neutrálně, bez klišé a NIKDY nepoužívej slovo HR. " +
+            "Na základě pracovního profilu uchazeče a konkrétní nabídky práce navrhni úpravy životopisu. " +
+            "Nevymýšlej si dovednosti, které uchazeč nemá. " +
+            "Vrať POUZE platný JSON objekt se 3 poli krátkých praktických bodů (každé 1 až 3 body, max 130 znaků na bod): " +
+            "{\"introHighlights\":[\"...\"],\"experienceTweaks\":[\"...\"],\"gapSuggestions\":[\"...\"]}. " +
+            "introHighlights = Co vypíchnout do úvodu CV, experienceTweaks = Jak upravit popis zkušeností, gapSuggestions = Co případně doplnit. " +
+            "Žádný jiný text mimo JSON.\n" + AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
+        val userPrompt = buildCvTailoringPrompt(workProfile, job)
+
+        return when (val res = router.complete(systemPrompt, userPrompt, maxTokens = 450, budget = budget)) {
+            is AiCompletionResult.Failure -> CvAiTailoringAdvice(
+                errorCz = "AI doporučení se nepodařilo vygenerovat: " + SecretRedactor.redact(res.reasonCz)
+            )
+            is AiCompletionResult.Success -> {
+                val parsed = AiJsonHelper.parseCvTailoringAdvice(res.text)
+                if (parsed == null || !parsed.hasContent) {
+                    CvAiTailoringAdvice(
+                        engine = res.engine,
+                        modelId = res.modelId,
+                        errorCz = "AI nevrátila čitelná doporučení k úpravě CV."
+                    )
+                } else {
+                    parsed.copy(engine = res.engine, modelId = res.modelId)
+                }
+            }
+        }
+    }
 }
 
 internal object AiJsonHelper {
+
+    fun parseCvTailoringAdvice(raw: String): CvAiTailoringAdvice? {
+        val cleaned = stripCodeFence(raw)
+        val objStart = cleaned.indexOf('{')
+        val objEnd = cleaned.lastIndexOf('}')
+        if (objStart >= 0 && objEnd > objStart) {
+            val obj = runCatching { JsonParser.parseString(cleaned.substring(objStart, objEnd + 1)).asJsonObject }.getOrNull()
+            if (obj != null) {
+                val intro = obj.stringList("introHighlights")
+                    .map { AiPromptGuard.sanitizeAiText(it, 150) }
+                    .filter { it.length >= 4 }.take(4)
+                val exp = obj.stringList("experienceTweaks")
+                    .map { AiPromptGuard.sanitizeAiText(it, 150) }
+                    .filter { it.length >= 4 }.take(4)
+                val gaps = obj.stringList("gapSuggestions")
+                    .map { AiPromptGuard.sanitizeAiText(it, 150) }
+                    .filter { it.length >= 4 }.take(4)
+                if (intro.isNotEmpty() || exp.isNotEmpty() || gaps.isNotEmpty()) {
+                    return CvAiTailoringAdvice(
+                        introHighlights = intro,
+                        experienceTweaks = exp,
+                        gapSuggestions = gaps
+                    )
+                }
+            }
+        }
+        return null
+    }
 
     fun parseTasteProfile(raw: String): Pair<String, List<String>> {
         val cleaned = stripCodeFence(raw)

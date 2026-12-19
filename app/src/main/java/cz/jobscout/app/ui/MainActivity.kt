@@ -59,6 +59,8 @@ import kotlinx.coroutines.launch
 import cz.jobscout.app.ui.screens.JobsScreen
 import cz.jobscout.app.ui.screens.PortalsScreen
 import cz.jobscout.app.ui.screens.SettingsScreen
+import cz.jobscout.app.ui.screens.OnboardingWizardPolicy
+import cz.jobscout.app.ui.screens.OnboardingWizardScreen
 import cz.jobscout.app.ui.screens.SetupWizardScreen
 import cz.jobscout.app.ui.screens.WizardState
 import cz.jobscout.app.ui.theme.JobScoutTheme
@@ -115,12 +117,14 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
 
     var wizard by remember { mutableStateOf<WizardState?>(null) }
     var wizardDismissedThisSession by rememberSaveable { mutableStateOf(false) }
+    var manualOnboardingOpen by rememberSaveable { mutableStateOf(false) }
+    var scrollToAiTrigger by rememberSaveable { mutableIntStateOf(0) }
     var manualAboutOpen by rememberSaveable { mutableStateOf(false) }
     var startupAboutOpen by rememberSaveable { mutableStateOf(false) }
     var startupAboutHandled by rememberSaveable { mutableStateOf(false) }
 
     val loadedProfiles = profileState
-    val firstRun = loadedProfiles != null && !loadedProfiles.wizardCompleted && loadedProfiles.profiles.isEmpty()
+    val firstRun = OnboardingWizardPolicy.shouldAutoShow(loadedProfiles, wizardDismissedThisSession)
     val profiles = loadedProfiles ?: ProfileState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -189,11 +193,67 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     )
 
     JobScoutTheme(themeMode = appSettings.themeMode) {
-    val wizardToShow = wizard ?: if (firstRun && !wizardDismissedThisSession) WizardState.forNew() else null
-    if ((loadedProfiles == null || loadedAppSettings == null) && wizard == null) {
+    if ((loadedProfiles == null || loadedAppSettings == null) && wizard == null && !manualOnboardingOpen) {
         Box(modifier = Modifier.fillMaxSize().background(ScoutColors.PaperBg))
         return@JobScoutTheme
     }
+
+    val showOnboarding = manualOnboardingOpen || firstRun
+    if (showOnboarding && wizard == null) {
+        OnboardingWizardScreen(
+            userProfile = userProfile,
+            jobs = jobs,
+            processItemsByJobId = processItemsByJobId,
+            isChecking = isChecking,
+            checkProgress = checkProgress,
+            activeAiResolution = activeAiResolution,
+            onOpenUserProfile = { showUserProfileSheet = true },
+            onApplySampleProfile = vm::saveUserProfile,
+            onRunLiveSearch = vm::runOnboardingLiveSearch,
+            onToggleFavorite = { jobId ->
+                rootScope.launch { vm.toggleInterestFromFeed(jobId) }
+            },
+            onDismissJob = vm::dismissJob,
+            onOpenSettingsAi = {
+                if (firstRun) vm.skipWizard()
+                wizardDismissedThisSession = true
+                manualOnboardingOpen = false
+                selectedTab = 3
+                scrollToAiTrigger += 1
+            },
+            onSkipAll = {
+                if (firstRun) vm.skipWizard()
+                wizardDismissedThisSession = true
+                manualOnboardingOpen = false
+                selectedTab = 0
+            },
+            onFinish = {
+                if (firstRun) vm.skipWizard()
+                wizardDismissedThisSession = true
+                manualOnboardingOpen = false
+                selectedTab = 0
+            }
+        )
+        if (showUserProfileSheet) {
+            UserProfileSheet(
+                existingProfile = userProfile,
+                activeAiResolution = activeAiResolution,
+                onSaveProfile = vm::saveUserProfile,
+                onDeleteProfile = vm::deleteUserProfile,
+                onCreateSearchFromProfile = { snap ->
+                    val cfg = PreferenceLearningEngine.applyDefaultProfileToFilter(FilterConfig.blank(), snap)
+                    val name = snap.lastOrTargetRole.ifBlank { "Podle mého profilu" }
+                    vm.saveWizardResult(null, name, cfg, true)
+                },
+                onExtractCvWithAi = vm::extractCvProfileWithAi,
+                onFetchLinkedInProfile = vm::fetchLinkedInProfile,
+                onDismiss = { showUserProfileSheet = false }
+            )
+        }
+        return@JobScoutTheme
+    }
+
+    val wizardToShow = wizard
     if (wizardToShow != null) {
         SetupWizardScreen(
             initial = wizardToShow,
@@ -205,7 +265,6 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                 selectedTab = 0
             },
             onCancel = {
-                if (firstRun) vm.skipWizard()
                 wizard = null
                 wizardDismissedThisSession = true
             },
@@ -240,7 +299,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val appVersionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.7.3"
+        }.getOrNull() ?: "0.8"
     }
     if (showAbout) {
         AboutDialog(
@@ -337,7 +396,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onDismissJob = vm::dismissJob,
                     onUndoDismissJob = vm::undoDismissJob,
                     onOpenAutomaticInfo = { showAutomaticInfoSheet = true },
-                    onOpenUserProfile = { showUserProfileSheet = true }
+                    onOpenUserProfile = { showUserProfileSheet = true },
+                    getCachedCvAdvice = vm::getCachedCvTailoringAdvice,
+                    onGenerateCvAdviceWithAi = vm::generateCvTailoringAdvice
                 )
                 1 -> ProcessScreen(
                     items = processItems,
@@ -398,7 +459,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onOpenUserProfile = { showUserProfileSheet = true },
                     onOpenAutomaticInfo = { showAutomaticInfoSheet = true },
                     onUpdateLearningSettings = vm::updateLearningSettings,
-                    onResetLearned = vm::resetLearnedPreferences
+                    onResetLearned = vm::resetLearnedPreferences,
+                    onReplayOnboarding = { manualOnboardingOpen = true },
+                    scrollToAiTrigger = scrollToAiTrigger
                 )
             }
         }

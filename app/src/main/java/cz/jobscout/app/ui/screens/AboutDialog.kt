@@ -44,7 +44,7 @@ object StartupAboutPolicy {
 
 @Composable
 fun AboutDialog(
-    versionName: String = "0.7.3",
+    versionName: String = "0.8",
     onDismiss: () -> Unit
 ) {
     AlertDialog(

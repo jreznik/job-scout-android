@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,7 +138,9 @@ fun SettingsScreen(
     onRejectParserFix: (String) -> Unit = {},
     backgroundHealth: BackgroundHealthStatus? = null,
     nextCheckSchedule: NextCheckSchedule = NextCheckSchedule(scheduled = false, nextRunAtMillis = null),
-    onOpenAbout: () -> Unit = {}
+    onOpenAbout: () -> Unit = {},
+    onReplayOnboarding: () -> Unit = {},
+    scrollToAiTrigger: Int = 0
 ) {
     val context = LocalContext.current
     var copiedNotice by remember { mutableStateOf(false) }
@@ -158,7 +162,15 @@ fun SettingsScreen(
         else SimpleDateFormat("dd.MM. HH:mm", Locale.getDefault()).format(Date(effectiveBgHealth.lastBackgroundRunAt))
     }
 
+    val listState = rememberLazyListState()
+    LaunchedEffect(scrollToAiTrigger) {
+        if (scrollToAiTrigger > 0) {
+            listState.animateScrollToItem(6)
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(ScoutColors.PaperBg),
@@ -658,10 +670,32 @@ fun SettingsScreen(
             }
         }
 
-        // 6. O APLIKACI
+        // 6. ÚVODNÍ PRŮVODCE A O APLIKACI
         item {
-            SettingsSectionHeader("O aplikaci")
+            SettingsSectionHeader("Průvodce a aplikace")
             Spacer(Modifier.height(6.dp))
+            SettingsGroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Úvodní průvodce",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ScoutColors.InkPrimary
+                    )
+                    Text(
+                        "Znovu si projdi nastavení profilu, první hledání na živých datech i přehled AI režimů. Tvoje uložená data zůstanou zachována.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoutColors.InkMuted
+                    )
+                    OutlinedButton(
+                        onClick = onReplayOnboarding,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Znovu spustit úvodního průvodce")
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             AboutSettingsEntryCard(onOpenAbout = onOpenAbout)
         }
     }
