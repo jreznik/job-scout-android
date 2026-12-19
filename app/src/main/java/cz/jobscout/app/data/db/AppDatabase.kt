@@ -16,9 +16,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingParserFixEntity::class,
         SettingsEntity::class,
         JobApplicationEntity::class,
-        InterviewRoundEntity::class
+        InterviewRoundEntity::class,
+        UserProfileEntity::class,
+        LearnedPreferenceEntity::class,
+        JobFeedbackEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +33,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun settingsDao(): SettingsDao
     abstract fun jobApplicationDao(): JobApplicationDao
     abstract fun interviewRoundDao(): InterviewRoundDao
+    abstract fun userProfileDao(): UserProfileDao
+    abstract fun learnedPreferenceDao(): LearnedPreferenceDao
+    abstract fun jobFeedbackDao(): JobFeedbackDao
 
     companion object {
         @Volatile
@@ -198,6 +204,67 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7_SQL: List<String> = listOf(
+            """
+            CREATE TABLE IF NOT EXISTS user_profile (
+                id INTEGER NOT NULL PRIMARY KEY,
+                optedOut INTEGER NOT NULL DEFAULT 0,
+                displayName TEXT NOT NULL DEFAULT '',
+                ageYears INTEGER,
+                gender TEXT NOT NULL DEFAULT '',
+                lastOrTargetRole TEXT NOT NULL DEFAULT '',
+                educationLevel TEXT NOT NULL DEFAULT 'NONE',
+                skillsJson TEXT NOT NULL DEFAULT '[]',
+                languagesJson TEXT NOT NULL DEFAULT '[]',
+                licensesJson TEXT NOT NULL DEFAULT '[]',
+                preferredLocationsJson TEXT NOT NULL DEFAULT '[]',
+                preferredRemoteMode TEXT NOT NULL DEFAULT 'ANY',
+                preferredContractTypesJson TEXT NOT NULL DEFAULT '[]',
+                minExpectedSalary INTEGER,
+                importSource TEXT NOT NULL DEFAULT '',
+                updatedAtEpochMs INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+            """
+            CREATE TABLE IF NOT EXISTS learned_preference_profile (
+                id INTEGER NOT NULL PRIMARY KEY,
+                positiveCount INTEGER NOT NULL DEFAULT 0,
+                negativeCount INTEGER NOT NULL DEFAULT 0,
+                keywordWeightsJson TEXT NOT NULL DEFAULT '{}',
+                fieldWeightsJson TEXT NOT NULL DEFAULT '{}',
+                locationWeightsJson TEXT NOT NULL DEFAULT '{}',
+                companyWeightsJson TEXT NOT NULL DEFAULT '{}',
+                remotePreferenceScore REAL NOT NULL DEFAULT 0,
+                directEmployerScore REAL NOT NULL DEFAULT 0,
+                typicalMinSalary INTEGER,
+                aiTasteSummary TEXT NOT NULL DEFAULT '',
+                provenance TEXT NOT NULL DEFAULT 'RULES',
+                updatedAtEpochMs INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+            """
+            CREATE TABLE IF NOT EXISTS job_feedback_signals (
+                canonicalKey TEXT NOT NULL PRIMARY KEY,
+                jobId TEXT NOT NULL,
+                signal TEXT NOT NULL,
+                title TEXT NOT NULL,
+                company TEXT NOT NULL,
+                location TEXT NOT NULL,
+                snippet TEXT NOT NULL,
+                salaryMin INTEGER,
+                isRemote INTEGER NOT NULL DEFAULT 0,
+                isAgency INTEGER NOT NULL DEFAULT 0,
+                createdAtEpochMs INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_6_7_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -205,7 +272,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "jobscout.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { INSTANCE = it }
             }

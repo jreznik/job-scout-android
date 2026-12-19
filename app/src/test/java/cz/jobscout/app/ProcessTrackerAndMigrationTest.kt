@@ -219,7 +219,7 @@ class ProcessTrackerAndMigrationTest {
 
         // 2. Open via Room with MIGRATION_5_6 (validates Room schema match + runs migration!)
         val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_5_6)
+            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
             .allowMainThreadQueries()
             .build()
 

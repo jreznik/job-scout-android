@@ -22,8 +22,11 @@ data class ProfileState(
     val activeProfileId: String? = null,
     val wizardCompleted: Boolean = false
 ) {
+    val isAutomaticActive: Boolean
+        get() = activeProfileId == AUTOMATIC_SEARCH_ID
+
     val activeProfile: SearchProfile?
-        get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull()
+        get() = if (isAutomaticActive) null else (profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull())
 
     val activeConfig: FilterConfig
         get() = activeProfile?.config ?: FilterConfig.defaults()
@@ -79,7 +82,7 @@ data class ProfileState(
     }
 
     fun switchTo(id: String): ProfileState =
-        if (profiles.any { it.id == id }) copy(activeProfileId = id) else this
+        if (id == AUTOMATIC_SEARCH_ID || profiles.any { it.id == id }) copy(activeProfileId = id) else this
 
     fun completeWizard(): ProfileState = copy(wizardCompleted = true)
 
@@ -94,7 +97,7 @@ data class ProfileState(
     fun serialize(): String {
         val sb = StringBuilder()
         sb.append("wizardCompleted=").append(wizardCompleted).append('\n')
-        sb.append("active=").append(activeProfile?.id ?: "").append('\n')
+        sb.append("active=").append(if (isAutomaticActive) AUTOMATIC_SEARCH_ID else (activeProfile?.id ?: "")).append('\n')
         profiles.forEach { p ->
             sb.append("profile=").append(p.id).append('\t').append(p.createdAt).append('\t')
                 .append(p.updatedAt).append('\t').append(escape(p.name)).append('\n')
@@ -107,6 +110,8 @@ data class ProfileState(
     }
 
     companion object {
+        const val AUTOMATIC_SEARCH_ID = "__automatic__"
+        const val AUTOMATIC_SEARCH_NAME = "Automatické"
         fun newId(now: Long = System.currentTimeMillis()): String =
             "p" + now.toString(36) + (1000..9999).random().toString(36)
 

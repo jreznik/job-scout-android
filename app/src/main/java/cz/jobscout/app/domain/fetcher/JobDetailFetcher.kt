@@ -69,11 +69,13 @@ class JobDetailFetcher(
 
         val jsonLdText = extractJsonLdDescription(doc)
         if (!jsonLdText.isNullOrBlank() && jsonLdText.length >= 120) {
-            val cleaned = normalizeParagraphs(jsonLdText).take(MAX_DESCRIPTION_CHARS)
-            return FetchedJobDetail(
-                fullDescription = cleaned,
-                contractType = JobSearchEngine.detectContractType(cleaned)
-            )
+            val cleaned = JobDescriptionFormatter.extractFromHtml(jsonLdText).take(MAX_DESCRIPTION_CHARS)
+            if (cleaned.length >= 80) {
+                return FetchedJobDetail(
+                    fullDescription = cleaned,
+                    contractType = JobSearchEngine.detectContractType(cleaned)
+                )
+            }
         }
 
         doc.select("script, style, noscript, nav, header, footer, aside, form, iframe, svg, button").remove()
@@ -94,7 +96,7 @@ class JobDetailFetcher(
         var bestText = ""
         for (sel in candidateSelectors) {
             val el = doc.select(sel).maxByOrNull { it.text().length } ?: continue
-            val text = extractReadableText(el)
+            val text = JobDescriptionFormatter.extractFromElement(el)
             if (text.length > bestText.length) {
                 bestText = text
             }
@@ -102,10 +104,10 @@ class JobDetailFetcher(
         }
 
         if (bestText.length < 120) {
-            bestText = extractReadableText(doc.body())
+            bestText = JobDescriptionFormatter.extractFromElement(doc.body())
         }
 
-        val cleaned = normalizeParagraphs(bestText).take(MAX_DESCRIPTION_CHARS)
+        val cleaned = JobDescriptionFormatter.format(bestText).take(MAX_DESCRIPTION_CHARS)
         if (cleaned.length < 80) return null
         return FetchedJobDetail(
             fullDescription = cleaned,
@@ -122,7 +124,7 @@ class JobDetailFetcher(
                 findDescriptionInJson(root)
             }.getOrNull()
             if (!found.isNullOrBlank()) {
-                return Jsoup.parse(found).wholeText()
+                return found
             }
         }
         return null
@@ -144,26 +146,4 @@ class JobDetailFetcher(
         }
         return null
     }
-
-    private fun extractReadableText(element: org.jsoup.nodes.Element?): String {
-        if (element == null) return ""
-        val blocks = element.select("h1, h2, h3, h4, p, li")
-        if (blocks.isEmpty()) return element.text()
-        return blocks
-            .map { el ->
-                val t = el.text().trim()
-                if (el.tagName() == "li" && t.isNotEmpty()) "• $t" else t
-            }
-            .filter { it.length >= 3 }
-            .distinct()
-            .joinToString("\n")
-    }
-
-    private fun normalizeParagraphs(raw: String): String =
-        raw.replace("\r\n", "\n")
-            .replace('\r', '\n')
-            .lines()
-            .map { it.trim().replace(Regex("""[ \t]+"""), " ") }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n\n")
 }

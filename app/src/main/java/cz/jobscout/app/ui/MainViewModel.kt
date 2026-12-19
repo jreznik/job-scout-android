@@ -7,6 +7,9 @@ import cz.jobscout.app.JobScoutApp
 import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.InterviewRoundEntity
 import cz.jobscout.app.data.db.JobListingEntity
+import cz.jobscout.app.data.db.LearnedPreferenceEntity
+import cz.jobscout.app.data.db.UserProfileEntity
+import cz.jobscout.app.domain.profile.LinkedInFetchResult
 import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
@@ -132,6 +135,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val cloudTestResults: StateFlow<Map<CloudAiProvider, ConnectionTestResult>> = _cloudTestResults.asStateFlow()
 
     val directCompaniesPack: DirectCompaniesPack? by lazy { repo.getDirectCompaniesPack() }
+
+    val userProfile: StateFlow<UserProfileEntity?> = repo.observeUserProfile()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val learnedPreference: StateFlow<LearnedPreferenceEntity?> = repo.observeLearnedPreference()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val profileState: StateFlow<ProfileState?> = repo.observeProfileState()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -346,6 +355,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.suggestSearchSynonyms(query, existingSynonyms)
     fun updateNote(id: String, note: String) = viewModelScope.launch { repo.updateNote(id, note) }
     fun hideJob(id: String) = viewModelScope.launch { repo.hideJob(id) }
+    fun dismissJob(id: String) = viewModelScope.launch { repo.dismissJob(id) }
+    fun undoDismissJob(id: String) = viewModelScope.launch { repo.undoDismissJob(id) }
+    fun saveUserProfile(entity: UserProfileEntity) = viewModelScope.launch {
+        repo.saveUserProfile(entity)
+        _statusBanner.value = "Profil uložen a doporučení aktualizována."
+    }
+    fun setProfileOptOut(optedOut: Boolean) = viewModelScope.launch {
+        repo.setProfileOptOut(optedOut)
+        _statusBanner.value = if (optedOut) "Osobní profil vypnut." else "Osobní profil zapnut."
+    }
+    fun deleteUserProfile() = viewModelScope.launch {
+        repo.deleteUserProfile()
+        _statusBanner.value = "Osobní profil byl smazán."
+    }
+    fun resetLearnedPreferences() = viewModelScope.launch {
+        repo.resetLearnedPreferences()
+        _statusBanner.value = "Naučené preference byly smazány (položky V procesu zůstaly)."
+    }
+    fun updateLearningSettings(learningEnabled: Boolean, learningAffectsManualSearchRanking: Boolean) = viewModelScope.launch {
+        repo.updateLearningSettings(learningEnabled, learningAffectsManualSearchRanking)
+    }
+    suspend fun refreshAiTasteProfile(): AiTaskExecutors.AiTasteProfileResult = repo.refreshAiTasteProfile()
+    suspend fun extractCvProfileWithAi(rawCvText: String): AiTaskExecutors.AiCvProfileResult = repo.extractCvProfileWithAi(rawCvText)
+    suspend fun fetchLinkedInProfile(rawUrl: String): LinkedInFetchResult = repo.fetchLinkedInProfile(rawUrl)
     fun blacklistCompany(company: String) = viewModelScope.launch {
         repo.blacklistCompany(company)
         _statusBanner.value = "Firma „" + company + "“ přidána do blacklistu a její nabídky skryty."

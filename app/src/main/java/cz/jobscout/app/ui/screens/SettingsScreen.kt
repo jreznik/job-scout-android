@@ -59,6 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.DataUsageEntity
+import cz.jobscout.app.data.db.LearnedPreferenceEntity
+import cz.jobscout.app.data.db.UserProfileEntity
+import cz.jobscout.app.data.model.WorkProfileSnapshot
+import cz.jobscout.app.data.model.toWorkProfileSnapshot
 import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AiCoreStatus
@@ -94,6 +98,12 @@ fun SettingsScreen(
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onToggleWifiServer: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    userProfile: UserProfileEntity? = null,
+    learnedPreference: LearnedPreferenceEntity? = null,
+    onOpenUserProfile: () -> Unit = {},
+    onOpenAutomaticInfo: () -> Unit = {},
+    onUpdateLearningSettings: (Boolean, Boolean) -> Unit = { _, _ -> },
+    onResetLearned: () -> Unit = {},
     notificationsAllowed: Boolean = false,
     onRequestBatteryExemption: () -> Unit = {},
     sourceHealth: List<SourceHealthEntity> = emptyList(),

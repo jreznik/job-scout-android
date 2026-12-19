@@ -55,7 +55,15 @@ import cz.jobscout.app.domain.background.NextCheckFormatter
 import cz.jobscout.app.domain.background.NextCheckSchedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -94,7 +102,13 @@ import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.data.db.LearnedPreferenceEntity
+import cz.jobscout.app.data.db.UserProfileEntity
+import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.data.model.WorkProfileSnapshot
+import cz.jobscout.app.data.model.toWorkProfileSnapshot
+import cz.jobscout.app.domain.learning.PreferenceLearningEngine
 import cz.jobscout.app.data.model.SearchProfile
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiTaskExecutors
@@ -152,9 +166,42 @@ fun JobsScreen(
     onVerificationCompleted: (String) -> Unit = { onRetrySource(it) },
     checkProgress: CheckProgress? = null,
     checkCompletionText: String? = null,
-    nextCheckSchedule: NextCheckSchedule = NextCheckSchedule(scheduled = false, nextRunAtMillis = null)
+    nextCheckSchedule: NextCheckSchedule = NextCheckSchedule(scheduled = false, nextRunAtMillis = null),
+    userProfile: UserProfileEntity? = null,
+    learnedPreference: LearnedPreferenceEntity? = null,
+    appSettings: AppSettings = AppSettings.defaults(),
+    onDismissJob: (String) -> Unit = onHideJob,
+    onUndoDismissJob: (String) -> Unit = {},
+    onOpenAutomaticInfo: () -> Unit = {},
+    onOpenUserProfile: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val workProfile = remember(userProfile) { userProfile?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY }
+    val hasEnoughLearningSignals = remember(workProfile, learnedPreference) {
+        PreferenceLearningEngine.hasEnoughSignals(workProfile, learnedPreference)
+    }
+    val isAutomaticActive = profileState.isAutomaticActive
+    val isColdStartAutomatic = isAutomaticActive && (!appSettings.learningEnabled || !hasEnoughLearningSignals)
+    val rankingInfluencedByLearning = appSettings.learningEnabled &&
+        hasEnoughLearningSignals &&
+        (isAutomaticActive || appSettings.learningAffectsManualSearchRanking)
+
+    val triggerDismissWithUndo: (String) -> Unit = { jobId ->
+        onDismissJob(jobId)
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val res = snackbarHostState.showSnackbar(
+                message = "Nabídka skryta — učíme se tvé preference",
+                actionLabel = "Zpět",
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                onUndoDismissJob(jobId)
+            }
+        }
+    }
     val verificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -221,7 +268,9 @@ fun JobsScreen(
             onCreateNewSearch = {
                 editingProfile = null
                 editorOpen = true
-            }
+            },
+            learningEnabled = appSettings.learningEnabled,
+            onInspectAutomaticSearch = onOpenAutomaticInfo
         )
     }
 
@@ -257,7 +306,7 @@ fun JobsScreen(
             onShare = { ExternalBrowserHelper.shareJob(context, selected) },
             onToggleFavorite = { onToggleFavorite(selected.id) },
             onHide = {
-                onHideJob(selected.id)
+                triggerDismissWithUndo(selected.id)
                 detailJobId = null
             },
             onBlacklistCompany = { company ->
@@ -454,19 +503,19 @@ fun JobsScreen(
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = active?.name ?: "Uložená hledání",
+                                text = if (isAutomaticActive) ProfileState.AUTOMATIC_SEARCH_NAME else (active?.name ?: "Uložená hledání"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = ScoutColors.ForestDark,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val countLabel = if (profileState.profiles.size > 1) {
-                                "${profileState.profiles.size} uložených hledání"
-                            } else {
-                                "Aktivní hledání"
+                            val countLabel = when {
+                                isAutomaticActive -> "Podle tvého profilu a voleb"
+                                profileState.profiles.size > 1 -> "${profileState.profiles.size} uložených hledání"
+                                else -> "Aktivní hledání"
                             }
-                            val bgNote = if (active != null && !active.backgroundCheckEnabled) {
+                            val bgNote = if (!isAutomaticActive && active != null && !active.backgroundCheckEnabled) {
                                 " · na pozadí vypnuto"
                             } else {
                                 ""
@@ -490,21 +539,25 @@ fun JobsScreen(
 
                 OutlinedButton(
                     onClick = {
-                        editingProfile = active
-                        editorOpen = true
+                        if (isAutomaticActive) {
+                            onOpenAutomaticInfo()
+                        } else {
+                            editingProfile = active
+                            editorOpen = true
+                        }
                     },
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
                 ) {
                     Icon(
-                        Icons.Outlined.Edit,
+                        if (isAutomaticActive) Icons.Outlined.Info else Icons.Outlined.Edit,
                         contentDescription = null,
                         tint = ScoutColors.ForestPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("Upravit", color = ScoutColors.ForestPrimary)
+                    Text(if (isAutomaticActive) "Přehled" else "Upravit", color = ScoutColors.ForestPrimary)
                 }
             }
         }
@@ -732,7 +785,97 @@ fun JobsScreen(
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (rankingInfluencedByLearning && filtered.isNotEmpty()) {
+            item(key = "learning-transparency-strip") {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ScoutColors.ForestLight,
+                    border = BorderStroke(1.dp, ScoutColors.ForestBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAutomaticInfo() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = ScoutColors.ForestDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Pořadí je upraveno podle tvých voleb a profilu",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ScoutColors.ForestDark,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Detail",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ScoutColors.ForestPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isColdStartAutomatic) {
+            item(contentType = "cold_start_auto") {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = ScoutColors.CardSurface),
+                    border = BorderStroke(1.dp, ScoutColors.ForestBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = ScoutColors.ForestPrimary)
+                            Text(
+                                text = "Automatické hledání se učí od tebe",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            text = if (!appSettings.learningEnabled) {
+                                "Učení preferencí je teď vypnuté. Zapni ho v přehledu Automatického hledání nebo v Nastavení."
+                            } else {
+                                "Zatím tě neznám — vyplň krátký profil nebo označ ❤️ alespoň 3 nabídky a Automatické hledání ti začne vybírat pozice na míru."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ScoutColors.InkMuted
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onOpenUserProfile,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
+                            ) {
+                                Icon(Icons.Outlined.PersonOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Vyplnit profil")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    profileState.profiles.firstOrNull()?.let { onSwitchProfile(it.id) }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ScoutColors.ForestPrimary)
+                            ) {
+                                Text("Přejít na nabídky", color = ScoutColors.ForestPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (filtered.isEmpty()) {
             item(contentType = "empty") {
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -787,11 +930,17 @@ fun JobsScreen(
                     },
                     onOpenProcessDetail = { onOpenProcessDetail(job.id) },
                     onToggleFavorite = { onToggleFavorite(job.id) },
-                    onHide = { onHideJob(job.id) }
+                    onHide = { triggerDismissWithUndo(job.id) }
                 )
             }
         }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(12.dp)
+        )
     }
 }
 
@@ -984,13 +1133,56 @@ private fun JobCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                    Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.InkMuted)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Skrýt", color = ScoutColors.InkMuted)
+                OutlinedButton(
+                    onClick = onHide,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, ScoutColors.CardBorder),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = ScoutColors.InkMuted
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text("Nezajímá", color = ScoutColors.InkPrimary, style = MaterialTheme.typography.labelLarge)
+                }
+                if (processItem == null) {
+                    Button(
+                        onClick = onToggleFavorite,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ScoutColors.ForestLight,
+                            contentColor = ScoutColors.ForestDark
+                        ),
+                        border = BorderStroke(1.dp, ScoutColors.ForestBorder),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = ScoutColors.ForestPrimary
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("Zajímá mě", color = ScoutColors.ForestDark, style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onOpenProcessDetail,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(processItem.stageDisplayLabelCz, color = ScoutColors.ForestPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
                 }
             }
         }

@@ -66,6 +66,7 @@ import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.dedup.MergedSource
+import cz.jobscout.app.domain.fetcher.JobDescriptionFormatter
 import cz.jobscout.app.domain.filter.JobSearchEngine
 import cz.jobscout.app.domain.filter.SalaryParser
 import cz.jobscout.app.ui.theme.AiBadgeColors
@@ -476,10 +477,12 @@ fun JobDetailSheet(
                         }
                     }
 
-                    val bodyText = currentJob.fullDescription.ifBlank { currentJob.snippet }
+                    val bodyText = remember(currentJob.fullDescription, currentJob.snippet) {
+                        JobDescriptionFormatter.format(currentJob.fullDescription.ifBlank { currentJob.snippet })
+                    }
                     if (bodyText.isNotBlank()) {
                         val isLong = bodyText.length > 650
-                        val shownText = if (expandFullDesc || !isLong) bodyText else bodyText.take(650).trimEnd() + "…"
+                        val shownText = if (expandFullDesc || !isLong) bodyText else JobDescriptionFormatter.truncateAtWordBoundary(bodyText, 650)
                         Text(
                             text = shownText,
                             style = MaterialTheme.typography.bodyMedium,
@@ -590,10 +593,23 @@ fun JobDetailSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = onHide) {
-                        Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.InkMuted)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Skrýt nabídku", color = ScoutColors.InkMuted)
+                    OutlinedButton(
+                        onClick = onHide,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ScoutColors.CardBorder),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("✕ Nezajímá", color = ScoutColors.InkMuted)
+                    }
+                    if (processItem == null) {
+                        OutlinedButton(
+                            onClick = onToggleFavorite,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("♥ Zajímá mě", color = ScoutColors.ForestPrimary)
+                        }
                     }
                     if (currentJob.company.isNotBlank()) {
                         TextButton(onClick = { onBlacklistCompany(currentJob.company) }) {

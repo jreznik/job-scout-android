@@ -57,6 +57,7 @@ class PortalWebViewActivity : ComponentActivity() {
     private var webViewRef: WebView? = null
     private var portalIdExtra: String? = null
     private var verificationMode: Boolean = false
+    private var profileImportMode: Boolean = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +73,7 @@ class PortalWebViewActivity : ComponentActivity() {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "Portál"
         portalIdExtra = intent.getStringExtra(EXTRA_PORTAL_ID)
         verificationMode = intent.getBooleanExtra(EXTRA_VERIFICATION_MODE, false)
+        profileImportMode = intent.getBooleanExtra(EXTRA_PROFILE_IMPORT_MODE, false)
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -121,7 +123,15 @@ class PortalWebViewActivity : ComponentActivity() {
                                 tint = ScoutColors.ForestPrimary
                             )
                         }
-                        if (verificationMode) {
+                        if (profileImportMode) {
+                            Button(
+                                onClick = { extractPageTextAndFinish() },
+                                colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Načíst profil")
+                            }
+                        } else if (verificationMode) {
                             Button(
                                 onClick = { finishAndSaveCookies() },
                                 colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary),
@@ -136,7 +146,19 @@ class PortalWebViewActivity : ComponentActivity() {
                         }
                     }
 
-                    if (verificationMode) {
+                    if (profileImportMode) {
+                        Surface(
+                            color = ScoutColors.ForestLight,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Přihlas se (pokud je třeba), zobraz svůj profil a klepni nahoře na „Načíst profil“.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ScoutColors.ForestDark,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    } else if (verificationMode) {
                         Surface(
                             color = ScoutColors.WarnBg,
                             modifier = Modifier.fillMaxWidth()
@@ -209,6 +231,23 @@ class PortalWebViewActivity : ComponentActivity() {
         }
     }
 
+    private fun extractPageTextAndFinish() {
+        val wv = webViewRef
+        if (wv == null) {
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
+        wv.evaluateJavascript("(function(){ return document.body ? document.body.innerText : ''; })()") { rawJson ->
+            val decoded = runCatching {
+                com.google.gson.JsonParser.parseString(rawJson ?: "\"\"").asString
+            }.getOrDefault("")
+            val data = Intent().putExtra(RESULT_EXTRACTED_TEXT, decoded.take(24_000))
+            setResult(Activity.RESULT_OK, data)
+            finish()
+        }
+    }
+
     private fun finishAndSaveCookies() {
         CookieManager.getInstance().flush()
         val pid = portalIdExtra
@@ -242,6 +281,15 @@ class PortalWebViewActivity : ComponentActivity() {
         private const val EXTRA_TITLE = "extra_title"
         const val EXTRA_PORTAL_ID = "extra_portal_id"
         const val EXTRA_VERIFICATION_MODE = "extra_verification_mode"
+        const val EXTRA_PROFILE_IMPORT_MODE = "extra_profile_import_mode"
+        const val RESULT_EXTRACTED_TEXT = "extracted_text"
+
+        fun createProfileImportIntent(context: Context, url: String, title: String): Intent =
+            Intent(context, PortalWebViewActivity::class.java).apply {
+                putExtra(EXTRA_URL, url)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_PROFILE_IMPORT_MODE, true)
+            }
 
         fun createIntent(
             context: Context,

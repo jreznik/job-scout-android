@@ -339,7 +339,9 @@ data class AppSettings(
     val hasPromptedInitialPermissions: Boolean = false,
     val lastBackgroundCheckAt: Long = 0L,
     val lastBackgroundCheckStatus: String = "",
-    val themeMode: ThemeMode = ThemeMode.SYSTEM
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val learningEnabled: Boolean = true,
+    val learningAffectsManualSearchRanking: Boolean = true
 ) {
     /** Effective mode honoring legacy wifiOnly flag when explicitly set. */
     val effectiveNetworkMode: NetworkDataMode
@@ -372,7 +374,9 @@ data class AppSettings(
         "hasPromptedInitialPermissions=$hasPromptedInitialPermissions",
         "lastBackgroundCheckAt=$lastBackgroundCheckAt",
         "lastBackgroundCheckStatus=${lastBackgroundCheckStatus.replace("\n", " ")}",
-        "themeMode=${themeMode.id}"
+        "themeMode=${themeMode.id}",
+        "learningEnabled=$learningEnabled",
+        "learningAffectsManualSearchRanking=$learningAffectsManualSearchRanking"
     ).joinToString("\n")
 
     companion object {
@@ -424,7 +428,9 @@ data class AppSettings(
                 hasPromptedInitialPermissions = map["hasPromptedInitialPermissions"]?.toBooleanStrictOrNull() ?: d.hasPromptedInitialPermissions,
                 lastBackgroundCheckAt = map["lastBackgroundCheckAt"]?.toLongOrNull() ?: d.lastBackgroundCheckAt,
                 lastBackgroundCheckStatus = map["lastBackgroundCheckStatus"] ?: d.lastBackgroundCheckStatus,
-                themeMode = ThemeMode.fromId(map["themeMode"])
+                themeMode = ThemeMode.fromId(map["themeMode"]),
+                learningEnabled = map["learningEnabled"]?.toBooleanStrictOrNull() ?: d.learningEnabled,
+                learningAffectsManualSearchRanking = map["learningAffectsManualSearchRanking"]?.toBooleanStrictOrNull() ?: d.learningAffectsManualSearchRanking
             )
         }
     }

@@ -4,6 +4,11 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import cz.jobscout.app.data.db.JobListingEntity
+import cz.jobscout.app.data.model.EducationLevel
+import cz.jobscout.app.data.model.PreferredRemoteMode
+import cz.jobscout.app.data.model.WorkProfileSnapshot
+import cz.jobscout.app.domain.profile.CvProfileExtractor
+import cz.jobscout.app.domain.profile.ExtractedCvProfile
 import cz.jobscout.app.data.model.EmploymentType
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.HomeOfficeMode
@@ -503,9 +508,216 @@ object AiTaskExecutors {
             }
         }
     }
+
+    data class AiTasteProfileResult(
+        val summaryCz: String,
+        val extraKeywords: List<String> = emptyList(),
+        val engine: AiEngine = AiEngine.RULES,
+        val modelId: String = "",
+        val errorCz: String = ""
+    )
+
+    data class AiCvProfileResult(
+        val profile: ExtractedCvProfile,
+        val usedAi: Boolean,
+        val engine: AiEngine = AiEngine.RULES,
+        val modelId: String = "",
+        val statusNoteCz: String = ""
+    )
+
+    /**
+     * Builds the prompt for AI taste profile synthesis.
+     * Structurally accepts ONLY [WorkProfileSnapshot] — personal fields (name/age/gender) can NEVER enter this prompt.
+     */
+    fun buildTasteProfilePrompt(
+        workProfile: WorkProfileSnapshot,
+        likedTitles: List<String>,
+        dismissedTitles: List<String>
+    ): String {
+        val sb = StringBuilder()
+        if (workProfile.lastOrTargetRole.isNotBlank()) {
+            sb.appendLine("Cílová / poslední pozice: " + AiPromptGuard.sanitizeAiText(workProfile.lastOrTargetRole, 90))
+        }
+        if (workProfile.educationLevel != EducationLevel.NONE) {
+            sb.appendLine("Vzdělání: " + workProfile.educationLevel.labelCz)
+        }
+        if (workProfile.skills.isNotEmpty()) {
+            sb.appendLine("Dovednosti: " + workProfile.skills.take(12).joinToString(", ") { AiPromptGuard.sanitizeAiText(it, 40) })
+        }
+        if (workProfile.languages.isNotEmpty()) {
+            sb.appendLine("Jazyky: " + workProfile.languages.take(6).joinToString(", ") { AiPromptGuard.sanitizeAiText(it, 30) })
+        }
+        if (workProfile.licenses.isNotEmpty()) {
+            sb.appendLine("Oprávnění: " + workProfile.licenses.take(8).joinToString(", ") { AiPromptGuard.sanitizeAiText(it, 40) })
+        }
+        if (workProfile.preferredLocations.isNotEmpty()) {
+            sb.appendLine("Lokality: " + workProfile.preferredLocations.take(5).joinToString(", ") { AiPromptGuard.sanitizeAiText(it, 40) })
+        }
+        if (likedTitles.isNotEmpty()) {
+            sb.appendLine("Oblíbené nabídky (❤️): " + likedTitles.take(12).joinToString(" | ") { AiPromptGuard.sanitizeAiText(it, 70) })
+        }
+        if (dismissedTitles.isNotEmpty()) {
+            sb.appendLine("Odmítnuté nabídky (✕): " + dismissedTitles.take(8).joinToString(" | ") { AiPromptGuard.sanitizeAiText(it, 70) })
+        }
+        return sb.toString().trim()
+    }
+
+    suspend fun generateTasteProfileSummary(
+        router: AiInferenceRouter,
+        workProfile: WorkProfileSnapshot,
+        likedTitles: List<String>,
+        dismissedTitles: List<String>,
+        budget: CheckBudget? = null
+    ): AiTasteProfileResult {
+        val resolution = router.resolveActiveEngine()
+        if (!resolution.ready) {
+            return AiTasteProfileResult(
+                summaryCz = "",
+                errorCz = resolution.statusNoteCz.ifBlank { "AI není připravená — používá se pravidlový profil." }
+            )
+        }
+        val userPrompt = buildTasteProfilePrompt(workProfile, likedTitles, dismissedTitles)
+        if (userPrompt.isBlank()) {
+            return AiTasteProfileResult(summaryCz = "", errorCz = "Zatím chybí dostatek voleb nebo pracovní profil.")
+        }
+        val systemPrompt = "Jsi asistent pro hledání práce v ČR. Na základě pracovního profilu a označených pozic " +
+            "vytvoř stručné 1–2 věté shrnutí v češtině (tykání, civilní tón, bez slova HR) jaké role uživatele zajímají, " +
+            "a 3–6 souvisejících klíčových slov. Vrať POUZE JSON objekt: " +
+            """{"summaryCz":"...","keywords":["..."]}.""" + "\n" +
+            AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
+
+        return when (val res = router.complete(systemPrompt, userPrompt, maxTokens = 260, budget = budget)) {
+            is AiCompletionResult.Failure -> AiTasteProfileResult(
+                summaryCz = "",
+                errorCz = SecretRedactor.redact(res.reasonCz)
+            )
+            is AiCompletionResult.Success -> {
+                val parsed = AiJsonHelper.parseTasteProfile(res.text)
+                if (parsed.first.isBlank()) {
+                    AiTasteProfileResult(
+                        summaryCz = "",
+                        engine = res.engine,
+                        modelId = res.modelId,
+                        errorCz = "AI nevrátila čitelné shrnutí preferencí."
+                    )
+                } else {
+                    AiTasteProfileResult(
+                        summaryCz = AiPromptGuard.sanitizeAiText(parsed.first, 260),
+                        extraKeywords = parsed.second.map { AiPromptGuard.sanitizeAiText(it, 36) }.filter { it.length >= 2 }.take(6),
+                        engine = res.engine,
+                        modelId = res.modelId
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun extractProfileFromCvWithAi(
+        router: AiInferenceRouter,
+        rawCvText: String,
+        budget: CheckBudget? = null
+    ): AiCvProfileResult {
+        val offlineFallback = CvProfileExtractor.extractFromText(rawCvText)
+        val redacted = CvProfileExtractor.redactPiiForAi(rawCvText)
+        if (redacted.length < 30) {
+            return AiCvProfileResult(
+                profile = offlineFallback,
+                usedAi = false,
+                statusNoteCz = "Text životopisu je příliš krátký pro AI analýzu."
+            )
+        }
+        val resolution = router.resolveActiveEngine()
+        if (!resolution.ready) {
+            return AiCvProfileResult(
+                profile = offlineFallback,
+                usedAi = false,
+                statusNoteCz = resolution.statusNoteCz.ifBlank { "AI není připravená — použit offline parser." }
+            )
+        }
+
+        val systemPrompt = "Jsi extraktor pracovního profilu ze životopisu v češtině. " +
+            "NIKDY nevytahuj jméno, věk, pohlaví, e-mail, telefon ani adresu. " +
+            "Vrať POUZE platný JSON objekt: " +
+            """{"lastOrTargetRole":"","educationLevel":"NONE|PRIMARY|VOCATIONAL|HIGH_SCHOOL|HIGHER_VOCATIONAL|UNIVERSITY","skills":[],"languages":[],"licenses":[],"preferredLocations":[],"preferredRemoteMode":"ANY|ONSITE|HYBRID|REMOTE","preferredContractTypes":[]}.""" + "\n" +
+            AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
+        val userPrompt = AiPromptGuard.wrapUntrusted("cv_text", redacted, 4500)
+
+        return when (val res = router.complete(systemPrompt, userPrompt, maxTokens = 450, budget = budget)) {
+            is AiCompletionResult.Failure -> AiCvProfileResult(
+                profile = offlineFallback,
+                usedAi = false,
+                statusNoteCz = "AI selhala (" + SecretRedactor.redact(res.reasonCz) + ") — použit offline parser."
+            )
+            is AiCompletionResult.Success -> {
+                val aiParsed = AiJsonHelper.parseExtractedCvProfile(res.text)
+                if (aiParsed == null || !aiParsed.hasAnyData()) {
+                    AiCvProfileResult(
+                        profile = offlineFallback,
+                        usedAi = false,
+                        engine = res.engine,
+                        modelId = res.modelId,
+                        statusNoteCz = "AI nevrátila strukturovaný profil — použit offline parser."
+                    )
+                } else {
+                    val merged = ExtractedCvProfile(
+                        lastOrTargetRole = aiParsed.lastOrTargetRole.ifBlank { offlineFallback.lastOrTargetRole },
+                        educationLevel = if (aiParsed.educationLevel != EducationLevel.NONE) aiParsed.educationLevel else offlineFallback.educationLevel,
+                        skills = (aiParsed.skills + offlineFallback.skills).distinct().take(15),
+                        languages = (aiParsed.languages + offlineFallback.languages).distinct().take(8),
+                        licenses = (aiParsed.licenses + offlineFallback.licenses).distinct().take(10),
+                        preferredLocations = (aiParsed.preferredLocations + offlineFallback.preferredLocations).distinct().take(5),
+                        preferredRemoteMode = if (aiParsed.preferredRemoteMode != PreferredRemoteMode.ANY) aiParsed.preferredRemoteMode else offlineFallback.preferredRemoteMode,
+                        preferredContractTypes = (aiParsed.preferredContractTypes + offlineFallback.preferredContractTypes).distinct()
+                    )
+                    AiCvProfileResult(
+                        profile = merged,
+                        usedAi = true,
+                        engine = res.engine,
+                        modelId = res.modelId,
+                        statusNoteCz = "Návrh profilu připraven pomocí AI (" + res.modelId.ifBlank { res.engine.shortLabel } + "). Zkontroluj ho před uložením."
+                    )
+                }
+            }
+        }
+    }
 }
 
 internal object AiJsonHelper {
+
+    fun parseTasteProfile(raw: String): Pair<String, List<String>> {
+        val cleaned = stripCodeFence(raw)
+        val objStart = cleaned.indexOf('{')
+        val objEnd = cleaned.lastIndexOf('}')
+        if (objStart >= 0 && objEnd > objStart) {
+            val obj = runCatching { JsonParser.parseString(cleaned.substring(objStart, objEnd + 1)).asJsonObject }.getOrNull()
+            if (obj != null) {
+                val summary = obj.get("summaryCz")?.asStringOrNull()?.trim().orEmpty()
+                val kws = obj.stringList("keywords")
+                return summary to kws
+            }
+        }
+        return "" to emptyList()
+    }
+
+    fun parseExtractedCvProfile(raw: String): ExtractedCvProfile? {
+        val cleaned = stripCodeFence(raw)
+        val objStart = cleaned.indexOf('{')
+        val objEnd = cleaned.lastIndexOf('}')
+        if (objStart < 0 || objEnd <= objStart) return null
+        val obj = runCatching { JsonParser.parseString(cleaned.substring(objStart, objEnd + 1)).asJsonObject }.getOrNull()
+            ?: return null
+        return ExtractedCvProfile(
+            lastOrTargetRole = obj.get("lastOrTargetRole")?.asStringOrNull()?.trim()?.take(80).orEmpty(),
+            educationLevel = EducationLevel.fromId(obj.get("educationLevel")?.asStringOrNull()),
+            skills = obj.stringList("skills").map { it.take(40) }.take(15),
+            languages = obj.stringList("languages").map { it.take(30) }.take(8),
+            licenses = obj.stringList("licenses").map { it.take(40) }.take(10),
+            preferredLocations = obj.stringList("preferredLocations").map { it.take(40) }.take(5),
+            preferredRemoteMode = PreferredRemoteMode.fromId(obj.get("preferredRemoteMode")?.asStringOrNull()),
+            preferredContractTypes = obj.stringList("preferredContractTypes")
+        )
+    }
+
     private const val FENCE = "~~~"
 
 

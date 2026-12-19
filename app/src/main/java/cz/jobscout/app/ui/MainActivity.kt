@@ -47,7 +47,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.data.model.FilterConfig
+import cz.jobscout.app.domain.learning.PreferenceLearningEngine
 import cz.jobscout.app.ui.screens.AboutDialog
+import cz.jobscout.app.ui.screens.AutomaticSearchInfoSheet
+import cz.jobscout.app.ui.screens.UserProfileSheet
 import cz.jobscout.app.ui.screens.StartupAboutPolicy
 import cz.jobscout.app.ui.screens.ProcessDetailSheet
 import cz.jobscout.app.ui.screens.ProcessScreen
@@ -104,6 +108,10 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val banner by vm.statusBanner.collectAsStateWithLifecycle()
     val wifiUrl by vm.wifiServerUrl.collectAsStateWithLifecycle()
     val profileState by vm.profileState.collectAsStateWithLifecycle()
+    val userProfile by vm.userProfile.collectAsStateWithLifecycle()
+    val learnedPreference by vm.learnedPreference.collectAsStateWithLifecycle()
+    var showUserProfileSheet by remember { mutableStateOf(false) }
+    var showAutomaticInfoSheet by remember { mutableStateOf(false) }
 
     var wizard by remember { mutableStateOf<WizardState?>(null) }
     var wizardDismissedThisSession by rememberSaveable { mutableStateOf(false) }
@@ -317,7 +325,14 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onVerificationCompleted = vm::onPortalVerificationCompleted,
                     checkProgress = checkProgress,
                     checkCompletionText = checkCompletionText,
-                    nextCheckSchedule = nextCheckSchedule
+                    nextCheckSchedule = nextCheckSchedule,
+                    userProfile = userProfile,
+                    learnedPreference = learnedPreference,
+                    appSettings = appSettings,
+                    onDismissJob = vm::dismissJob,
+                    onUndoDismissJob = vm::undoDismissJob,
+                    onOpenAutomaticInfo = { showAutomaticInfoSheet = true },
+                    onOpenUserProfile = { showUserProfileSheet = true }
                 )
                 1 -> ProcessScreen(
                     items = processItems,
@@ -372,10 +387,48 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     notificationsAllowed = permState.notificationsAllowed,
                     onRequestBatteryExemption = launchBatteryExemption,
                     onOpenAbout = { manualAboutOpen = true },
-                    onRequestNotificationPermission = onNotificationButton
+                    onRequestNotificationPermission = onNotificationButton,
+                    userProfile = userProfile,
+                    learnedPreference = learnedPreference,
+                    onOpenUserProfile = { showUserProfileSheet = true },
+                    onOpenAutomaticInfo = { showAutomaticInfoSheet = true },
+                    onUpdateLearningSettings = vm::updateLearningSettings,
+                    onResetLearned = vm::resetLearnedPreferences
                 )
             }
         }
+    }
+
+    if (showUserProfileSheet) {
+        UserProfileSheet(
+            existingProfile = userProfile,
+            activeAiResolution = activeAiResolution,
+            onSaveProfile = vm::saveUserProfile,
+            onDeleteProfile = vm::deleteUserProfile,
+            onCreateSearchFromProfile = { snap ->
+                val cfg = PreferenceLearningEngine.applyDefaultProfileToFilter(FilterConfig.blank(), snap)
+                val name = snap.lastOrTargetRole.ifBlank { "Podle mého profilu" }
+                vm.saveWizardResult(null, name, cfg, true)
+                selectedTab = 0
+            },
+            onExtractCvWithAi = vm::extractCvProfileWithAi,
+            onFetchLinkedInProfile = vm::fetchLinkedInProfile,
+            onDismiss = { showUserProfileSheet = false }
+        )
+    }
+
+    if (showAutomaticInfoSheet) {
+        AutomaticSearchInfoSheet(
+            userProfile = userProfile,
+            learned = learnedPreference,
+            settings = appSettings,
+            activeAiResolution = activeAiResolution,
+            onUpdateLearningSettings = vm::updateLearningSettings,
+            onResetLearned = vm::resetLearnedPreferences,
+            onOpenUserProfile = { showUserProfileSheet = true },
+            onRefreshAiTasteProfile = vm::refreshAiTasteProfile,
+            onDismiss = { showAutomaticInfoSheet = false }
+        )
     }
 
     val activeProcessItem = openProcessJobId?.let { processItemsByJobId[it] }

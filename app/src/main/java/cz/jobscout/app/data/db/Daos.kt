@@ -60,6 +60,12 @@ interface JobListingDao {
     @Query("UPDATE job_listings SET isHidden = 1 WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
     suspend fun hideByGroup(groupKey: String)
 
+    @Query("UPDATE job_listings SET isHidden = 0 WHERE id = :id")
+    suspend fun unhideJob(id: String)
+
+    @Query("UPDATE job_listings SET isHidden = 0 WHERE dedupGroupKey = :groupKey AND dedupGroupKey != ''")
+    suspend fun unhideByGroup(groupKey: String)
+
     @Query("UPDATE job_listings SET isHidden = 1 WHERE LOWER(company) = LOWER(:company)")
     suspend fun hideByCompany(company: String)
 
@@ -245,4 +251,55 @@ interface InterviewRoundDao {
 
     @Query("DELETE FROM interview_rounds WHERE jobId IN (:jobIds)")
     suspend fun deleteForJobs(jobIds: List<String>)
+}
+
+@Dao
+interface UserProfileDao {
+    @Query("SELECT * FROM user_profile WHERE id = 1 LIMIT 1")
+    fun observeProfile(): Flow<UserProfileEntity?>
+
+    @Query("SELECT * FROM user_profile WHERE id = 1 LIMIT 1")
+    suspend fun getProfileSync(): UserProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: UserProfileEntity)
+
+    @Query("DELETE FROM user_profile")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface LearnedPreferenceDao {
+    @Query("SELECT * FROM learned_preference_profile WHERE id = 1 LIMIT 1")
+    fun observeLearned(): Flow<LearnedPreferenceEntity?>
+
+    @Query("SELECT * FROM learned_preference_profile WHERE id = 1 LIMIT 1")
+    suspend fun getLearnedSync(): LearnedPreferenceEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: LearnedPreferenceEntity)
+
+    @Query("DELETE FROM learned_preference_profile")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface JobFeedbackDao {
+    @Query("SELECT * FROM job_feedback_signals ORDER BY createdAtEpochMs DESC")
+    fun observeAll(): Flow<List<JobFeedbackEntity>>
+
+    @Query("SELECT * FROM job_feedback_signals ORDER BY createdAtEpochMs DESC")
+    suspend fun getAllSync(): List<JobFeedbackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: JobFeedbackEntity)
+
+    @Query("DELETE FROM job_feedback_signals WHERE canonicalKey = :canonicalKey")
+    suspend fun deleteByCanonicalKey(canonicalKey: String)
+
+    @Query("DELETE FROM job_feedback_signals WHERE jobId = :jobId")
+    suspend fun deleteByJobId(jobId: String)
+
+    @Query("DELETE FROM job_feedback_signals")
+    suspend fun deleteAll()
 }

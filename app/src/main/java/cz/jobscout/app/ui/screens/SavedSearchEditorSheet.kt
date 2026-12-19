@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -83,7 +85,9 @@ fun SavedSearchesBottomSheet(
     onToggleBackgroundCheck: (String, Boolean) -> Unit,
     onEditSearch: (SearchProfile) -> Unit,
     onDeleteSearch: (String) -> Unit,
-    onCreateNewSearch: () -> Unit
+    onCreateNewSearch: () -> Unit,
+    learningEnabled: Boolean = true,
+    onInspectAutomaticSearch: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var deleteCandidate by remember { mutableStateOf<SearchProfile?>(null) }
@@ -303,6 +307,87 @@ fun SavedSearchesBottomSheet(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // System saved search "Automatické" — always pinned at the very bottom, read-only
+            Spacer(Modifier.height(10.dp))
+            val isAutoActive = state.isAutomaticActive
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (isAutoActive) ScoutColors.ForestLight else ScoutColors.CardSurface,
+                border = BorderStroke(
+                    width = if (isAutoActive) 1.5.dp else 1.dp,
+                    color = if (isAutoActive) ScoutColors.ForestPrimary else ScoutColors.CardBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onSelectSearch(ProfileState.AUTOMATIC_SEARCH_ID)
+                        onDismiss()
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (isAutoActive) ScoutColors.ForestDark else ScoutColors.ForestPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = ProfileState.AUTOMATIC_SEARCH_NAME,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isAutoActive) ScoutColors.ForestDark else ScoutColors.InkPrimary
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = ScoutColors.ForestLight,
+                                border = BorderStroke(1.dp, ScoutColors.ForestBorder)
+                            ) {
+                                Text(
+                                    text = "Podle tvých voleb",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ScoutColors.ForestDark,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (learningEnabled) {
+                                "Skládá se samo z tvého profilu a voleb ❤️ / ✕."
+                            } else {
+                                "Učení je vypnuté — zapni ho v Nastavení."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            onDismiss()
+                            onInspectAutomaticSearch()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Jak funguje Automatické hledání",
+                            tint = ScoutColors.ForestPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

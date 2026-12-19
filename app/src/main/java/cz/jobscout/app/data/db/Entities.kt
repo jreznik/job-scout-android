@@ -151,3 +151,57 @@ data class InterviewRoundEntity(
     val note: String = "",
     val completed: Boolean = false
 )
+
+@Entity(tableName = "user_profile")
+data class UserProfileEntity(
+    @PrimaryKey val id: Int = 1,
+    val optedOut: Boolean = false,
+    // Personal (strictly non-scoring, NEVER sent to FilterConfig, PreferenceLearningEngine, or AI prompts)
+    val displayName: String = "",
+    val ageYears: Int? = null,
+    val gender: String = "",
+    // Work profile (feeds default filters, scoring, and Automatické search)
+    val lastOrTargetRole: String = "",
+    val educationLevel: String = "NONE",
+    val skillsJson: String = "[]",
+    val languagesJson: String = "[]",
+    val licensesJson: String = "[]",
+    val preferredLocationsJson: String = "[]",
+    val preferredRemoteMode: String = "ANY",
+    val preferredContractTypesJson: String = "[]",
+    val minExpectedSalary: Int? = null,
+    val importSource: String = "",
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Entity(tableName = "learned_preference_profile")
+data class LearnedPreferenceEntity(
+    @PrimaryKey val id: Int = 1,
+    val positiveCount: Int = 0,
+    val negativeCount: Int = 0,
+    val keywordWeightsJson: String = "{}",
+    val fieldWeightsJson: String = "{}",
+    val locationWeightsJson: String = "{}",
+    val companyWeightsJson: String = "{}",
+    val remotePreferenceScore: Float = 0f,
+    val directEmployerScore: Float = 0f,
+    val typicalMinSalary: Int? = null,
+    val aiTasteSummary: String = "",
+    val provenance: String = "RULES",
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Entity(tableName = "job_feedback_signals")
+data class JobFeedbackEntity(
+    @PrimaryKey val canonicalKey: String,
+    val jobId: String,
+    val signal: String, // "LIKE" or "DISMISS"
+    val title: String,
+    val company: String,
+    val location: String,
+    val snippet: String,
+    val salaryMin: Int? = null,
+    val isRemote: Boolean = false,
+    val isAgency: Boolean = false,
+    val createdAtEpochMs: Long = System.currentTimeMillis()
+)

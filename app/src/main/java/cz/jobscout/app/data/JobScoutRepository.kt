@@ -8,6 +8,14 @@ import cz.jobscout.app.data.db.AppDatabase
 import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.InterviewRoundEntity
 import cz.jobscout.app.data.db.JobApplicationEntity
+import cz.jobscout.app.data.db.JobFeedbackEntity
+import cz.jobscout.app.data.db.LearnedPreferenceEntity
+import cz.jobscout.app.data.db.UserProfileEntity
+import cz.jobscout.app.data.model.WorkProfileSnapshot
+import cz.jobscout.app.data.model.toWorkProfileSnapshot
+import cz.jobscout.app.domain.learning.PreferenceLearningEngine
+import cz.jobscout.app.domain.profile.LinkedInFetchResult
+import cz.jobscout.app.domain.profile.LinkedInProfileFetcher
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.PortalStateEntity
@@ -114,6 +122,9 @@ class JobScoutRepository(context: Context) {
     private val settingsDao = db.settingsDao()
     private val applicationDao = db.jobApplicationDao()
     private val interviewRoundDao = db.interviewRoundDao()
+    private val userProfileDao = db.userProfileDao()
+    private val learnedPreferenceDao = db.learnedPreferenceDao()
+    private val jobFeedbackDao = db.jobFeedbackDao()
 
     val packRepository = PortalPackRepository(
         assetProvider = AndroidPackAssetProvider(appContext),
@@ -138,6 +149,7 @@ class JobScoutRepository(context: Context) {
 
     val cloudAiClient = CloudAiClient(sharedHttpClient)
     private val jobDetailFetcher = JobDetailFetcher(sharedHttpClient)
+    private val linkedInProfileFetcher = LinkedInProfileFetcher(sharedHttpClient)
     private val localGemmaEngine = LiteRtLmInferenceEngine(
         gemmaModelManager = gemmaModelManager,
         cacheDir = File(appContext.cacheDir, "litertlm-cache"),
@@ -228,9 +240,10 @@ class JobScoutRepository(context: Context) {
 
     private suspend fun persistProfiles(state: ProfileState, reEvaluate: Boolean = true) {
         settingsDao.put(SettingsEntity(KEY_SEARCH_PROFILES, state.serialize()))
-        settingsDao.put(SettingsEntity(KEY_FILTER_CONFIG, state.activeConfig.serialize()))
+        val effective = resolveEffectiveFilterConfig(state)
+        settingsDao.put(SettingsEntity(KEY_FILTER_CONFIG, effective.serialize()))
         profileStateFlow.value = state
-        if (reEvaluate) reEvaluateStoredJobs(state.activeConfig)
+        if (reEvaluate) reEvaluateStoredJobs(effective, isAutomaticSearch = state.isAutomaticActive)
     }
 
     fun observeProfileState(): Flow<ProfileState?> = profileStateFlow
@@ -354,10 +367,144 @@ class JobScoutRepository(context: Context) {
     fun observeAppSettings(): Flow<AppSettings> =
         settingsDao.observeValue(KEY_APP_SETTINGS).map { AppSettings.deserialize(it) }
 
-    suspend fun getFilterConfig(): FilterConfig = loadProfiles().activeConfig
+    suspend fun getFilterConfig(): FilterConfig = resolveEffectiveFilterConfig(loadProfiles())
+
+    private suspend fun resolveEffectiveFilterConfig(state: ProfileState): FilterConfig {
+        if (!state.isAutomaticActive) return state.activeConfig
+        val workProfile = userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+        val learned = learnedPreferenceDao.getLearnedSync()
+        return PreferenceLearningEngine.buildAutomaticFilterConfig(workProfile, learned)
+    }
 
     suspend fun getAppSettings(): AppSettings =
         AppSettings.deserialize(settingsDao.getValue(KEY_APP_SETTINGS))
+
+    fun observeUserProfile(): Flow<UserProfileEntity?> = userProfileDao.observeProfile()
+
+    suspend fun getUserProfileSync(): UserProfileEntity? = userProfileDao.getProfileSync()
+
+    fun observeLearnedPreference(): Flow<LearnedPreferenceEntity?> = learnedPreferenceDao.observeLearned()
+
+    suspend fun getLearnedPreferenceSync(): LearnedPreferenceEntity? = learnedPreferenceDao.getLearnedSync()
+
+    suspend fun saveUserProfile(entity: UserProfileEntity) {
+        userProfileDao.upsert(entity.copy(id = 1, updatedAtEpochMs = System.currentTimeMillis()))
+        recomputeLearnedPreferences(reEvaluate = true)
+    }
+
+    suspend fun setProfileOptOut(optedOut: Boolean) {
+        val current = userProfileDao.getProfileSync() ?: UserProfileEntity(id = 1)
+        userProfileDao.upsert(current.copy(id = 1, optedOut = optedOut, updatedAtEpochMs = System.currentTimeMillis()))
+        recomputeLearnedPreferences(reEvaluate = true)
+    }
+
+    suspend fun deleteUserProfile() {
+        userProfileDao.deleteAll()
+        recomputeLearnedPreferences(reEvaluate = true)
+    }
+
+    suspend fun recomputeLearnedPreferences(reEvaluate: Boolean = true): LearnedPreferenceEntity {
+        val signals = jobFeedbackDao.getAllSync()
+        val apps = applicationDao.getAllSync()
+        val jobsById = jobDao.getAllSync().associateBy { it.id }
+        val appPairs = apps.mapNotNull { app -> jobsById[app.jobId]?.let { it to app } }
+        val workProfile = userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+        val existing = learnedPreferenceDao.getLearnedSync()
+        val recomputed = PreferenceLearningEngine.recompute(
+            signals = signals,
+            applications = appPairs,
+            workProfile = workProfile,
+            existingAiSummary = existing?.aiTasteSummary.orEmpty(),
+            existingProvenance = existing?.provenance ?: PreferenceLearningEngine.PROVENANCE_RULES
+        )
+        learnedPreferenceDao.upsert(recomputed)
+        if (reEvaluate) {
+            val state = loadProfiles()
+            reEvaluateStoredJobs(resolveEffectiveFilterConfig(state), isAutomaticSearch = state.isAutomaticActive)
+        }
+        return recomputed
+    }
+
+    suspend fun dismissJob(id: String) {
+        val item = jobDao.getById(id)
+        if (item != null) {
+            jobFeedbackDao.upsert(
+                PreferenceLearningEngine.feedbackFromJob(item, PreferenceLearningEngine.SIGNAL_DISMISS)
+            )
+            if (item.dedupGroupKey.isNotBlank()) {
+                jobDao.hideByGroup(item.dedupGroupKey)
+            } else {
+                jobDao.hideJob(id)
+            }
+            recomputeLearnedPreferences(reEvaluate = true)
+        } else {
+            jobDao.hideJob(id)
+        }
+    }
+
+    suspend fun undoDismissJob(id: String) {
+        val item = jobDao.getById(id)
+        if (item != null) {
+            jobFeedbackDao.deleteByCanonicalKey(PreferenceLearningEngine.canonicalKeyFor(item))
+            if (item.dedupGroupKey.isNotBlank()) {
+                jobDao.unhideByGroup(item.dedupGroupKey)
+            } else {
+                jobDao.unhideJob(id)
+            }
+            recomputeLearnedPreferences(reEvaluate = true)
+        } else {
+            jobDao.unhideJob(id)
+        }
+    }
+
+    suspend fun resetLearnedPreferences() {
+        jobFeedbackDao.deleteAll()
+        learnedPreferenceDao.deleteAll()
+        val state = loadProfiles()
+        reEvaluateStoredJobs(resolveEffectiveFilterConfig(state), isAutomaticSearch = state.isAutomaticActive)
+    }
+
+    suspend fun updateLearningSettings(learningEnabled: Boolean, learningAffectsManualSearchRanking: Boolean) {
+        val current = getAppSettings()
+        val next = current.copy(
+            learningEnabled = learningEnabled,
+            learningAffectsManualSearchRanking = learningAffectsManualSearchRanking
+        )
+        saveAppSettings(next)
+        val state = loadProfiles()
+        reEvaluateStoredJobs(resolveEffectiveFilterConfig(state), isAutomaticSearch = state.isAutomaticActive)
+    }
+
+    suspend fun refreshAiTasteProfile(): AiTaskExecutors.AiTasteProfileResult {
+        val workProfile = userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+        val signals = jobFeedbackDao.getAllSync()
+        val likedTitles = signals.filter { it.signal == PreferenceLearningEngine.SIGNAL_LIKE }.map { it.title }
+        val dismissedTitles = signals.filter { it.signal == PreferenceLearningEngine.SIGNAL_DISMISS }.map { it.title }
+        val result = AiTaskExecutors.generateTasteProfileSummary(
+            router = aiInferenceRouter,
+            workProfile = workProfile,
+            likedTitles = likedTitles,
+            dismissedTitles = dismissedTitles
+        )
+        if (result.summaryCz.isNotBlank()) {
+            val current = learnedPreferenceDao.getLearnedSync() ?: recomputeLearnedPreferences(reEvaluate = false)
+            learnedPreferenceDao.upsert(
+                current.copy(
+                    aiTasteSummary = result.summaryCz,
+                    provenance = PreferenceLearningEngine.PROVENANCE_AI_PLUS_RULES,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+        }
+        return result
+    }
+
+    suspend fun extractCvProfileWithAi(rawCvText: String): AiTaskExecutors.AiCvProfileResult =
+        AiTaskExecutors.extractProfileFromCvWithAi(aiInferenceRouter, rawCvText)
+
+    suspend fun fetchLinkedInProfile(rawUrl: String): LinkedInFetchResult =
+        linkedInProfileFetcher.fetchPublicProfile(rawUrl)
+
 
     suspend fun getMatchingJobsSync(): List<JobListingEntity> = filterOutNonJobPromo(jobDao.getMatchingJobsSync())
     suspend fun getFavoritesSync(): List<JobListingEntity> = filterOutNonJobPromo(jobDao.getFavoritesSync())
@@ -534,6 +681,9 @@ class JobScoutRepository(context: Context) {
                         )
                     )
                 }
+                jobFeedbackDao.upsert(
+                    PreferenceLearningEngine.feedbackFromJob(target, PreferenceLearningEngine.SIGNAL_LIKE, now)
+                )
             } else {
                 val ids = groupRows.map { it.id }.ifEmpty { listOf(item.id) }
                 if (groupKey.isNotEmpty()) {
@@ -545,8 +695,10 @@ class JobScoutRepository(context: Context) {
                 }
                 interviewRoundDao.deleteForJobs(ids)
                 applicationDao.deleteByJobIds(ids)
+                jobFeedbackDao.deleteByCanonicalKey(PreferenceLearningEngine.canonicalKeyFor(item))
             }
         }
+        recomputeLearnedPreferences(reEvaluate = false)
     }
 
     suspend fun removeFromProcess(jobId: String) {
@@ -728,7 +880,7 @@ class JobScoutRepository(context: Context) {
         jobDao.markAllMatchingRead()
     }
 
-    private suspend fun reEvaluateStoredJobs(config: FilterConfig) {
+    private suspend fun reEvaluateStoredJobs(config: FilterConfig, isAutomaticSearch: Boolean = false) {
         val all = jobDao.getAllSync()
         if (all.isEmpty()) return
         val deduped = JobDeduplicator.deduplicate(all)
@@ -738,6 +890,10 @@ class JobScoutRepository(context: Context) {
             jobDao.deleteByIds(obsoleteIds)
         }
         val now = System.currentTimeMillis()
+        val settings = getAppSettings()
+        val workProfile = userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+        val learned = learnedPreferenceDao.getLearnedSync()
+        val coldStartAutomatic = isAutomaticSearch && !PreferenceLearningEngine.hasEnoughSignals(workProfile, learned)
         val updated = deduped.map { job ->
             val eval = JobFilterEngine.evaluate(
                 RawJobCandidate(
@@ -757,10 +913,19 @@ class JobScoutRepository(context: Context) {
                 filterReasons = eval.rejectionReasons.joinToString("; ")
             )
             val scoreRes = JobScoringEngine.score(enriched, config, now)
+            val learnedBonus = PreferenceLearningEngine.scoreLearnedBonus(
+                job = enriched,
+                workProfile = workProfile,
+                learned = learned,
+                settings = settings,
+                isAutomaticSearch = isAutomaticSearch
+            )
+            val combinedScore = (scoreRes.score + learnedBonus.deltaPoints).coerceIn(0, 100)
+            val combinedReasons = (learnedBonus.reasons + scoreRes.reasons).distinct().take(4)
             enriched.copy(
-                matchesFilters = enriched.matchesFilters && !scoreRes.dealBreakerTriggered,
-                matchScore = scoreRes.score,
-                scoreReasons = scoreRes.reasons.joinToString("|")
+                matchesFilters = !coldStartAutomatic && enriched.matchesFilters && !scoreRes.dealBreakerTriggered,
+                matchScore = combinedScore,
+                scoreReasons = combinedReasons.joinToString("|")
             )
         }
         jobDao.upsertAll(updated)
@@ -778,8 +943,19 @@ class JobScoutRepository(context: Context) {
         onProgress: ((done: Int, total: Int) -> Unit)? = null
     ): CheckRunResult = withContext(Dispatchers.Default) {
         ensureInitialized()
-        val config = getFilterConfig()
+        val profileState = loadProfiles()
         val settings = getAppSettings()
+        val workProfile = userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+        val learned = learnedPreferenceDao.getLearnedSync()
+        if (profileState.isAutomaticActive && (!settings.learningEnabled || !PreferenceLearningEngine.hasEnoughSignals(workProfile, learned))) {
+            return@withContext CheckRunResult(
+                checkedPortals = 0,
+                newMatchingCount = 0,
+                totalFetched = 0,
+                summaries = emptyList()
+            )
+        }
+        val config = resolveEffectiveFilterConfig(profileState)
         val cooldownOption = settings.sourceCooldownOption
         val states = portalDao.getAllSync().associateBy { it.portalId }
         val enabledPortals = PortalId.entries.filter { states[it.id]?.enabled ?: it.defaultEnabled }
@@ -991,13 +1167,26 @@ class JobScoutRepository(context: Context) {
 
         val combined = existingAll + incomingEntities
         val incomingById = incomingEntities.associateBy { it.id }
+        val curSettings = getAppSettings()
+        val curWorkProfile = userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+        val curLearned = learnedPreferenceDao.getLearnedSync()
+        val curIsAuto = loadProfiles().isAutomaticActive
         val merged = JobDeduplicator.deduplicate(combined).map { deduped ->
             val item = AiProvenance.carryOver(deduped, incomingById[deduped.id])
             val scoreRes = JobScoringEngine.score(item, config, now)
+            val learnedBonus = PreferenceLearningEngine.scoreLearnedBonus(
+                job = item,
+                workProfile = curWorkProfile,
+                learned = curLearned,
+                settings = curSettings,
+                isAutomaticSearch = curIsAuto
+            )
+            val combinedScore = (scoreRes.score + learnedBonus.deltaPoints).coerceIn(0, 100)
+            val combinedReasons = (learnedBonus.reasons + scoreRes.reasons).distinct().take(4)
             item.copy(
                 matchesFilters = item.matchesFilters && !scoreRes.dealBreakerTriggered,
-                matchScore = scoreRes.score,
-                scoreReasons = scoreRes.reasons.joinToString("|")
+                matchScore = combinedScore,
+                scoreReasons = combinedReasons.joinToString("|")
             )
         }
 
