@@ -19,6 +19,7 @@ local.properties
 google-services.json
 secrets.properties
 keystore.properties
+signing.properties
 # binaries / models
 *.apk
 *.aab

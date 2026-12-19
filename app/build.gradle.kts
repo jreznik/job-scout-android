@@ -1,9 +1,36 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+val releaseSigningProps = Properties().apply {
+    val propsPath = (project.findProperty("signingPropertiesFile") as String?)
+        ?: System.getenv("JOBSCOUT_SIGNING_PROPERTIES")
+    if (!propsPath.isNullOrBlank()) {
+        val f = file(propsPath)
+        if (f.isFile) {
+            f.inputStream().use { load(it) }
+        }
+    }
+}
+
+val releaseStorePath = System.getenv("JOBSCOUT_KEYSTORE_PATH")
+    ?: releaseSigningProps.getProperty("storeFile")
+val releaseStorePassword = System.getenv("JOBSCOUT_KEYSTORE_PASSWORD")
+    ?: releaseSigningProps.getProperty("storePassword")
+val releaseKeyAlias = System.getenv("JOBSCOUT_KEY_ALIAS")
+    ?: releaseSigningProps.getProperty("keyAlias")
+val releaseKeyPassword = System.getenv("JOBSCOUT_KEY_PASSWORD")
+    ?: releaseSigningProps.getProperty("keyPassword")
+val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
+    file(releaseStorePath).isFile &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "cz.jobscout.app"
@@ -13,12 +40,23 @@ android {
         applicationId = "cz.jobscout.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "0.8"
+        versionCode = 12
+        versionName = "0.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -29,6 +67,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
