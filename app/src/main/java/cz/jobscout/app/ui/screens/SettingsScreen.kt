@@ -851,7 +851,7 @@ private fun UserProfileSettingsCard(
                 color = ScoutColors.InkMuted
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenAutomaticInfo) { Text("Jak funguje Automatické") }
+                OutlinedButton(onClick = onOpenAutomaticInfo) { Text("Jak funguje automatické hledání") }
                 TextButton(
                     onClick = { confirmReset = true },
                     enabled = likes + dislikes > 0 || learnedPreference != null,

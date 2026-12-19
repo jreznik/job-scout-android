@@ -384,7 +384,7 @@ fun SavedSearchesBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Info,
-                            contentDescription = "Jak funguje Automatické hledání",
+                            contentDescription = "Jak funguje automatické hledání hledání",
                             tint = ScoutColors.ForestPrimary,
                             modifier = Modifier.size(20.dp)
                         )
