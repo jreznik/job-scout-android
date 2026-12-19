@@ -40,39 +40,37 @@ private val EditorialLightScheme = lightColorScheme(
     surfaceVariant = Color(0xFFF0EDE6),
     onSurfaceVariant = ScoutColors.InkMuted,
     outline = ScoutColors.CardBorder,
-    error = ScoutColors.WarnInk
+    error = ScoutColors.WarnInk,
+    onError = Color.White,
+    errorContainer = ScoutColors.WarnBg,
+    onErrorContainer = ScoutColors.WarnInk
 )
 
 private val ReadableTypography = Typography(
     headlineMedium = TextStyle(
         fontSize = 25.sp,
         lineHeight = 32.sp,
-        fontWeight = FontWeight.Bold,
-        color = ScoutColors.InkPrimary
+        fontWeight = FontWeight.Bold
     ),
     titleLarge = TextStyle(
         fontSize = 20.sp,
         lineHeight = 26.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = ScoutColors.InkPrimary
+        fontWeight = FontWeight.SemiBold
     ),
     titleMedium = TextStyle(
         fontSize = 17.sp,
         lineHeight = 23.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = ScoutColors.InkPrimary
+        fontWeight = FontWeight.SemiBold
     ),
     bodyLarge = TextStyle(
         fontSize = 16.sp,
         lineHeight = 23.sp,
-        fontWeight = FontWeight.Normal,
-        color = ScoutColors.InkPrimary
+        fontWeight = FontWeight.Normal
     ),
     bodyMedium = TextStyle(
         fontSize = 15.sp,
         lineHeight = 21.sp,
-        fontWeight = FontWeight.Normal,
-        color = ScoutColors.InkMuted
+        fontWeight = FontWeight.Normal
     ),
     labelLarge = TextStyle(
         fontSize = 15.sp,

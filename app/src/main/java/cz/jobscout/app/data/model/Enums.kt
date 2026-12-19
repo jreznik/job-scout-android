@@ -262,10 +262,10 @@ enum class ApplicationStatus(
     val labelCz: String
 ) {
     NEW("NEW", "Nová"),
-    SAVED("SAVED", "Uloženo"),
+    SAVED("SAVED", "Zajímá mě"),
     APPLIED("APPLIED", "Posláno CV"),
     INTERVIEW("INTERVIEW", "Pohovor"),
-    REJECTED("REJECTED", "Zamítnuto");
+    REJECTED("REJECTED", "Nevyšlo");
 
     companion object {
         fun fromId(id: String?): ApplicationStatus =

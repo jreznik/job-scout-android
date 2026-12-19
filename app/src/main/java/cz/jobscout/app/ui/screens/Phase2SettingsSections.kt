@@ -294,7 +294,7 @@ fun GemmaAiAssistantCard(
     onStartDownload: (GemmaModelVariant) -> Unit,
     onPauseDownload: () -> Unit,
     onCancelDownload: () -> Unit,
-    onDeleteModel: () -> Unit,
+    onDeleteModel: (GemmaModelVariant) -> Unit,
     aiUsage: AiUsageSummary = AiUsageSummary.EMPTY,
     activeResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, "Režim pravidel"),
     maskedCloudApiKeys: Map<CloudAiProvider, String> = emptyMap(),
@@ -436,75 +436,93 @@ fun GemmaAiAssistantCard(
                     )
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (downloadProgress.state == "RUNNING") {
-                        OutlinedButton(onClick = onPauseDownload) { Text("Pozastavit") }
-                        TextButton(onClick = onCancelDownload) { Text("Zrušit", color = ScoutColors.InkMuted) }
-                    } else {
-                        val e2bInstalled = installedModel.variant == GemmaModelVariant.E2B
-                        val e4bInstalled = installedModel.variant == GemmaModelVariant.E4B
-                        if (e2bInstalled) {
-                            OutlinedButton(
-                                onClick = { },
-                                enabled = false,
-                                border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = ScoutColors.ForestLight,
-                                    disabledContainerColor = ScoutColors.ForestLight,
-                                    disabledContentColor = ScoutColors.ForestDark
-                                )
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("✓ Rychlejší (2,6 GB)", color = ScoutColors.ForestDark, fontWeight = FontWeight.SemiBold)
-                                    Text("Gemma 4 E2B", style = MaterialTheme.typography.labelSmall, color = ScoutColors.ForestDark)
-                                }
-                            }
-                        } else {
-                            Button(
-                                onClick = { onStartDownload(GemmaModelVariant.E2B) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ScoutColors.ForestPrimary,
-                                    contentColor = Color.White
-                                )
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Rychlejší (2,6 GB)", color = Color.White)
-                                    Text("Gemma 4 E2B", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
-                                }
-                            }
-                        }
+                val modelOptions = listOf(
+                    Triple(GemmaModelVariant.E2B, "Rychlejší (2,6 GB)", "Gemma 4 E2B"),
+                    Triple(GemmaModelVariant.E4B, "Přesnější (3,7 GB)", "Gemma 4 E4B")
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modelOptions.forEachIndexed { idx, (variant, titleLabel, subtitleLabel) ->
+                        val isVariantInstalled = installedModel.isInstalled(variant)
+                        val isVariantDownloading = downloadProgress.state == "RUNNING" && downloadProgress.variant == variant
+                        val isAnyDownloading = downloadProgress.state == "RUNNING"
+                        val hasPartial = installedModel.hasPartialDownload(variant) ||
+                            (downloadProgress.state == "PAUSED" && downloadProgress.variant == variant)
 
-                        if (e4bInstalled) {
-                            OutlinedButton(
-                                onClick = { },
-                                enabled = false,
-                                border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = ScoutColors.ForestLight,
-                                    disabledContainerColor = ScoutColors.ForestLight,
-                                    disabledContentColor = ScoutColors.ForestDark
-                                )
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("✓ Přesnější (3,7 GB)", color = ScoutColors.ForestDark, fontWeight = FontWeight.SemiBold)
-                                    Text("Gemma 4 E4B", style = MaterialTheme.typography.labelSmall, color = ScoutColors.ForestDark)
-                                }
-                            }
-                        } else {
-                            OutlinedButton(onClick = { onStartDownload(GemmaModelVariant.E4B) }) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Přesnější (3,7 GB)", color = ScoutColors.ForestPrimary)
-                                    Text("Gemma 4 E4B", style = MaterialTheme.typography.labelSmall, color = ScoutColors.InkMuted)
-                                }
-                            }
+                        if (idx > 0) {
+                            HorizontalDivider(color = ScoutColors.CardBorder.copy(alpha = 0.6f))
                         }
-                    }
-                    if (installedModel.variant != GemmaModelVariant.NONE || installedModel.partFileBytes > 0L) {
-                        TextButton(onClick = onDeleteModel) {
-                            Text("Smazat model", color = Color(0xFFB3261E))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = titleLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isVariantInstalled) ScoutColors.ForestDark else ScoutColors.InkPrimary
+                                )
+                                Text(
+                                    text = if (isVariantInstalled) "$subtitleLabel · Staženo ✓" else subtitleLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isVariantInstalled) ScoutColors.ForestDark else ScoutColors.InkMuted
+                                )
+                            }
+
+                            when {
+                                isVariantDownloading -> {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        OutlinedButton(
+                                            onClick = onPauseDownload,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Pozastavit")
+                                        }
+                                        TextButton(
+                                            onClick = onCancelDownload,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Zrušit", color = ScoutColors.InkMuted)
+                                        }
+                                    }
+                                }
+                                isVariantInstalled -> {
+                                    TextButton(
+                                        onClick = { onDeleteModel(variant) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text("Smazat", color = ScoutColors.WarnInk, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                variant == GemmaModelVariant.E2B -> {
+                                    Button(
+                                        onClick = { onStartDownload(variant) },
+                                        enabled = !isAnyDownloading,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = ScoutColors.ForestPrimary,
+                                            contentColor = Color.White
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(if (hasPartial) "Pokračovat" else "Stáhnout")
+                                    }
+                                }
+                                else -> {
+                                    OutlinedButton(
+                                        onClick = { onStartDownload(variant) },
+                                        enabled = !isAnyDownloading,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(if (hasPartial) "Pokračovat" else "Stáhnout", color = ScoutColors.ForestPrimary)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

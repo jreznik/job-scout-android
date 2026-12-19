@@ -37,15 +37,26 @@ import cz.jobscout.app.domain.scoring.JobScoringEngine
 import cz.jobscout.app.domain.security.SecretRedactor
 import cz.jobscout.app.server.LocalWifiServer
 import cz.jobscout.app.worker.WorkScheduler
+import cz.jobscout.app.data.model.NetworkDataMode
+import cz.jobscout.app.domain.background.CheckProgress
+import cz.jobscout.app.domain.background.CheckProgressFormatter
+import cz.jobscout.app.domain.background.NextCheckFormatter
+import cz.jobscout.app.domain.background.NextCheckSchedule
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as JobScoutApp
@@ -59,9 +70,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _sortOption
     ) { jobs, sort ->
         JobScoringEngine.sortJobs(jobs, sort)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favorites: StateFlow<List<JobListingEntity>> = repo.observeFavorites()
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val portals: StateFlow<List<PortalStateEntity>> = repo.observePortals()
@@ -134,6 +149,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isChecking = MutableStateFlow(false)
     val isChecking: StateFlow<Boolean> = _isChecking.asStateFlow()
 
+    private val _checkProgress = MutableStateFlow<CheckProgress?>(null)
+    val checkProgress: StateFlow<CheckProgress?> = _checkProgress.asStateFlow()
+
+    private val _checkCompletionText = MutableStateFlow<String?>(null)
+    val checkCompletionText: StateFlow<String?> = _checkCompletionText.asStateFlow()
+
+    private val _nextCheckSchedule = MutableStateFlow(
+        NextCheckSchedule(scheduled = false, nextRunAtMillis = null)
+    )
+    val nextCheckSchedule: StateFlow<NextCheckSchedule> = _nextCheckSchedule.asStateFlow()
+
+    private var completionHideJob: Job? = null
+
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
@@ -153,6 +181,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _installedModel.value = repo.gemmaModelManager.inspectInstalled()
             _maskedCloudApiKeys.value = repo.getMaskedCloudApiKeys()
             refreshActiveAiEngine()
+            refreshNextCheckSchedule()
         }
     }
 
@@ -184,33 +213,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             lastBackgroundRunStatus = settings.lastBackgroundCheckStatus
         )
 
+    fun refreshNextCheckSchedule() = viewModelScope.launch {
+        val schedule = withContext(Dispatchers.IO) {
+            val settings = repo.getAppSettings()
+            val activeProfile = repo.getProfileState().activeProfile
+            val wifiOnly = settings.effectiveNetworkMode == NetworkDataMode.WIFI_ONLY
+            if (activeProfile != null && !activeProfile.backgroundCheckEnabled) {
+                NextCheckSchedule(scheduled = false, nextRunAtMillis = null, isWifiOnly = wifiOnly)
+            } else {
+                val (scheduled, wmNextMillis) = WorkScheduler.readPeriodicCheckSchedule(app)
+                val resolvedNext = NextCheckFormatter.resolveNextCheckMillis(
+                    workManagerNextMillis = wmNextMillis,
+                    lastCheckAtMillis = settings.lastBackgroundCheckAt,
+                    intervalHours = settings.checkIntervalHours,
+                    nowMillis = System.currentTimeMillis()
+                )
+                NextCheckSchedule(
+                    scheduled = scheduled,
+                    nextRunAtMillis = resolvedNext,
+                    isWifiOnly = wifiOnly
+                )
+            }
+        }
+        _nextCheckSchedule.value = schedule
+    }
+
     fun checkNow() {
         if (_isChecking.value) return
+        completionHideJob?.cancel()
+        _checkCompletionText.value = null
+        _checkProgress.value = null
         viewModelScope.launch {
             _isChecking.value = true
-            _statusBanner.value = "Kontroluji zapnuté portály a firemní stránky..."
             try {
-                val res = repo.runCheckNow(respectWaitDelay = false)
+                val res = repo.runCheckNow(
+                    respectWaitDelay = false,
+                    onProgress = { done, total ->
+                        _checkProgress.value = CheckProgress(done, total)
+                    }
+                )
                 val blocked = res.summaries.count { it.blocked }
-                val total304 = res.summaries.count { it.notModified304 } + res.directSummaries.count { it.notModified304 }
-                val directNote = if (res.checkedDirectCompanies > 0) " + " + res.checkedDirectCompanies + " firem" else ""
-                val cacheNote = if (total304 > 0) " (" + total304 + "× HTTP 304 ušetřeno)" else ""
-                val base = when {
-                    blocked > 0 -> "Zkontrolováno " + res.checkedPortals + " portálů" + directNote +
-                        ", nových shod: " + res.newMatchingCount + ". (" + blocked + " portálů dočasně pozastaveno)"
-                    res.newMatchingCount > 0 -> "Nalezeno " + res.newMatchingCount + " nových shod (celkem " +
-                        res.totalFetched + " nabídek)" + cacheNote + "."
-                    else -> "Zkontrolováno " + res.checkedPortals + " portálů" + directNote + cacheNote + " — žádné nové shody."
+                val summary = CheckProgressFormatter.formatCompletionSummary(
+                    newMatchingCount = res.newMatchingCount,
+                    pausedPortalCount = blocked
+                )
+                _checkCompletionText.value = summary
+                completionHideJob?.cancel()
+                completionHideJob = viewModelScope.launch {
+                    delay(4_000L)
+                    _checkCompletionText.value = null
                 }
-                val aiNote = AiProvenance.checkBannerSuffix(res.aiModelsUsed, res.aiAssistedJobs, res.aiContributions)
-                _statusBanner.value = base.trimEnd('.') + " • " + aiNote
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 _statusBanner.value = "Chyba při kontrole: " + SecretRedactor.redact(t.message ?: t::class.simpleName ?: "neznámá chyba")
             } finally {
                 _isChecking.value = false
+                _checkProgress.value = null
                 refreshActiveAiEngine()
+                refreshNextCheckSchedule()
             }
         }
     }
@@ -269,9 +330,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun switchProfile(id: String) = viewModelScope.launch { repo.switchProfile(id) }
+    fun switchProfile(id: String) = viewModelScope.launch {
+        repo.switchProfile(id)
+        refreshNextCheckSchedule()
+    }
     fun setProfileBackgroundCheckEnabled(id: String, enabled: Boolean) = viewModelScope.launch {
         repo.setProfileBackgroundCheckEnabled(id, enabled)
+        refreshNextCheckSchedule()
     }
     fun renameProfile(id: String, name: String) = viewModelScope.launch { repo.renameProfile(id, name) }
     fun duplicateProfile(id: String) = viewModelScope.launch { repo.duplicateProfile(id) }
@@ -288,6 +353,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.saveAppSettings(updated)
         WorkScheduler.applySettings(app, updated)
         refreshActiveAiEngine(updated)
+        refreshNextCheckSchedule()
     }
 
     fun refreshActiveAiEngine(settings: AppSettings? = null) = viewModelScope.launch {
@@ -375,13 +441,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _statusBanner.value = "Stahování modelu zrušeno."
     }
 
-    fun deleteInstalledModel() = viewModelScope.launch {
-        repo.gemmaModelManager.deleteInstalledModels()
+    fun deleteInstalledModel(variant: GemmaModelVariant) = viewModelScope.launch {
+        repo.gemmaModelManager.deleteModel(variant)
+        val remaining = repo.gemmaModelManager.inspectInstalled()
         val settings = repo.getAppSettings()
-        repo.saveAppSettings(settings.copy(selectedGemmaVariant = GemmaModelVariant.NONE))
-        _installedModel.value = repo.gemmaModelManager.inspectInstalled()
+        val nextSelected = if (settings.selectedGemmaVariant == variant) {
+            remaining.variant
+        } else {
+            settings.selectedGemmaVariant
+        }
+        repo.saveAppSettings(settings.copy(selectedGemmaVariant = nextSelected))
+        _installedModel.value = remaining
         refreshActiveAiEngine()
-        _statusBanner.value = "Lokální AI model byl smazán."
+        _statusBanner.value = "Model " + variant.displayName + " byl smazán."
     }
 
     fun approveParserFix(fixId: String) = viewModelScope.launch {

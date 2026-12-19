@@ -65,8 +65,19 @@ import cz.jobscout.app.domain.scoring.JobScoringEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.OkHttpClient
 import cz.jobscout.app.domain.ai.AiContribution
 import cz.jobscout.app.domain.ai.AiProvenance
@@ -297,7 +308,9 @@ class JobScoutRepository(context: Context) {
         jobDao.observeMatchingJobs().map { filterOutNonJobPromo(it) }
 
     fun observeFavorites(): Flow<List<JobListingEntity>> =
-        jobDao.observeFavorites().map { filterOutNonJobPromo(it) }
+        jobDao.observeFavorites().map { rows ->
+            JobDeduplicator.deduplicateFavorites(filterOutNonJobPromo(rows))
+        }
     fun observePortals(): Flow<List<PortalStateEntity>> = portalDao.observeAll()
     fun observeDataUsage(): Flow<List<DataUsageEntity>> = dataUsageDao.observeAll()
     fun observeAiProvenance() = jobDao.observeAiProvenance()
@@ -414,23 +427,47 @@ class JobScoutRepository(context: Context) {
         portalDao.setLoggedInHint(portalId, true)
     }
 
-    /** Unified group actions: updating favorite/hidden/read/note updates the entire dedup group. */
+    /**
+     * Unified group actions: favoriting collapses any duplicate cluster rows into one canonical
+     * row (with merged sources) so Oblíbené never shows two cards for a single job, while
+     * unfavoriting clears the entire dedup group cleanly.
+     */
     suspend fun toggleFavorite(id: String) {
         val item = jobDao.getById(id) ?: return
-        val nextFav = !item.isFavorite
-        if (item.dedupGroupKey.isNotBlank()) {
-            jobDao.setFavoriteByGroup(item.dedupGroupKey, nextFav)
-        } else {
-            jobDao.setFavorite(id, nextFav)
-        }
+        setFavoriteInternal(item, !item.isFavorite)
     }
 
     suspend fun setFavorite(id: String, fav: Boolean) {
         val item = jobDao.getById(id)
-        if (item != null && item.dedupGroupKey.isNotBlank()) {
-            jobDao.setFavoriteByGroup(item.dedupGroupKey, fav)
-        } else {
+        if (item == null) {
             jobDao.setFavorite(id, fav)
+            return
+        }
+        setFavoriteInternal(item, fav)
+    }
+
+    private suspend fun setFavoriteInternal(item: JobListingEntity, fav: Boolean) {
+        val groupKey = item.dedupGroupKey.trim()
+        if (groupKey.isEmpty()) {
+            jobDao.setFavorite(item.id, fav)
+            return
+        }
+        val groupRows = jobDao.getByDedupGroup(groupKey)
+        if (groupRows.size <= 1) {
+            jobDao.setFavorite(item.id, fav)
+            return
+        }
+        db.withTransaction {
+            if (fav) {
+                val merged = JobDeduplicator.mergeGroup(groupRows).copy(isFavorite = true)
+                val obsoleteIds = groupRows.map { it.id }.filter { it != merged.id }
+                if (obsoleteIds.isNotEmpty()) {
+                    jobDao.deleteByIds(obsoleteIds)
+                }
+                jobDao.upsert(merged)
+            } else {
+                jobDao.setFavoriteByGroup(groupKey, false)
+            }
         }
     }
 
@@ -513,7 +550,17 @@ class JobScoutRepository(context: Context) {
         jobDao.upsertAll(updated)
     }
 
-    suspend fun runCheckNow(respectWaitDelay: Boolean = true): CheckRunResult {
+    private fun extractDomainKey(url: String?, fallback: String): String {
+        if (url.isNullOrBlank()) return fallback
+        return runCatching {
+            URI(url).host?.lowercase()?.removePrefix("www.")?.takeIf { it.isNotBlank() } ?: fallback
+        }.getOrDefault(fallback)
+    }
+
+    suspend fun runCheckNow(
+        respectWaitDelay: Boolean = true,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
+    ): CheckRunResult = withContext(Dispatchers.Default) {
         ensureInitialized()
         val config = getFilterConfig()
         val settings = getAppSettings()
@@ -522,68 +569,102 @@ class JobScoutRepository(context: Context) {
         val enabledPortals = PortalId.entries.filter { states[it.id]?.enabled ?: it.defaultEnabled }
         val portalPackById = getPortalsPack()?.portals?.associateBy { it.id }.orEmpty()
 
-        val isOnWifi = networkStateProvider.isOnWifi()
-        val since30d = DataUsageInterceptor.dayEpoch(System.currentTimeMillis()) - 30L
-        val summaries = mutableListOf<PortalFetchSummary>()
-        var totalFetched = 0
-        var newMatching = 0
-        val aiListings = mutableListOf<cz.jobscout.app.domain.fetcher.ParsedJobListing>()
-        val checkBudget = CheckBudget(settings.aiMaxCallsPerCheck)
-        activeCheckBudget = checkBudget
-        routedLlmFallback.refreshResolvedEngine()
-        val fetchedIds = linkedSetOf<String>()
-
-        for (portal in enabledPortals) {
-            val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
-            when (val netDecision = NetworkPolicyManager.canFetch(FetchSourceKind.CLASSIC_PORTAL, isOnWifi, settings, mobileUsed)) {
-                is NetworkFetchDecision.Skip -> {
-                    summaries += PortalFetchSummary(portal, 0, skippedReason = netDecision.reasonCz)
-                    continue
-                }
-                NetworkFetchDecision.Allow -> Unit
-            }
-
-            val (parsedList, summary) = fetcher.fetchPortal(
-                portal = portal,
-                respectWaitDelay = respectWaitDelay,
-                cooldownOption = cooldownOption,
-                packConfig = portalPackById[portal.id],
-                filterConfig = config
-            )
-            summaries += summary
-            totalFetched += parsedList.size
-            aiListings += parsedList.filter { it.aiModelUsed.isNotBlank() }
-            parsedList.forEach { fetchedIds += it.id }
-            newMatching += persistParsedListings(parsedList, config)
-        }
-
-        val directSummaries = mutableListOf<DirectCompanyFetchSummary>()
         val directPack = getDirectCompaniesPack()
         val selectedCompanies = directPack?.resolveSelectedCompanies(
             selectedSectorIds = config.enabledDirectSectors.toSet(),
             selectedCompanyIds = config.enabledDirectCompanies.toSet()
         ).orEmpty()
 
-        for (company in selectedCompanies) {
-            val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
-            when (val netDecision = NetworkPolicyManager.canFetch(FetchSourceKind.DIRECT_COMPANY, isOnWifi, settings, mobileUsed)) {
-                is NetworkFetchDecision.Skip -> {
-                    directSummaries += DirectCompanyFetchSummary(company.id, company.name, 0, skippedReason = netDecision.reasonCz)
-                    continue
+        val totalSources = enabledPortals.size + selectedCompanies.size
+        onProgress?.invoke(0, totalSources)
+
+        val isOnWifi = networkStateProvider.isOnWifi()
+        val since30d = DataUsageInterceptor.dayEpoch(System.currentTimeMillis()) - 30L
+        val checkBudget = CheckBudget(settings.aiMaxCallsPerCheck)
+        activeCheckBudget = checkBudget
+        routedLlmFallback.refreshResolvedEngine()
+
+        val concurrency = Semaphore(3)
+        val domainLocks = ConcurrentHashMap<String, Mutex>()
+        val completedSources = AtomicInteger(0)
+
+        val (portalResults, directResults) = coroutineScope {
+            val portalDeferreds = enabledPortals.map { portal ->
+                async {
+                    try {
+                        val packCfg = portalPackById[portal.id]
+                        val domainKey = extractDomainKey(
+                            packCfg?.searchUrls?.firstOrNull() ?: portal.searchUrls.firstOrNull(),
+                            "portal:" + portal.id
+                        )
+                        concurrency.withPermit {
+                            val domainMutex = domainLocks.computeIfAbsent(domainKey) { Mutex() }
+                            domainMutex.withLock {
+                                val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
+                                when (val netDecision = NetworkPolicyManager.canFetch(FetchSourceKind.CLASSIC_PORTAL, isOnWifi, settings, mobileUsed)) {
+                                    is NetworkFetchDecision.Skip -> {
+                                        emptyList<ParsedJobListing>() to PortalFetchSummary(portal, 0, skippedReason = netDecision.reasonCz)
+                                    }
+                                    NetworkFetchDecision.Allow -> {
+                                        fetcher.fetchPortal(
+                                            portal = portal,
+                                            respectWaitDelay = respectWaitDelay,
+                                            cooldownOption = cooldownOption,
+                                            packConfig = packCfg,
+                                            filterConfig = config
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        onProgress?.invoke(completedSources.incrementAndGet(), totalSources)
+                    }
                 }
-                NetworkFetchDecision.Allow -> Unit
             }
 
-            val (parsedList, summary) = directCompanyFetcher.fetchCompany(
-                company = company,
-                cooldownOption = cooldownOption
-            )
-            directSummaries += summary
-            totalFetched += parsedList.size
-            aiListings += parsedList.filter { it.aiModelUsed.isNotBlank() }
-            parsedList.forEach { fetchedIds += it.id }
-            newMatching += persistParsedListings(parsedList, config)
+            val directDeferreds = selectedCompanies.map { company ->
+                async {
+                    try {
+                        val domainKey = extractDomainKey(company.careersUrl, "company:" + company.id)
+                        concurrency.withPermit {
+                            val domainMutex = domainLocks.computeIfAbsent(domainKey) { Mutex() }
+                            domainMutex.withLock {
+                                val mobileUsed = dataUsageDao.getMobileBytesSince(since30d)
+                                when (val netDecision = NetworkPolicyManager.canFetch(FetchSourceKind.DIRECT_COMPANY, isOnWifi, settings, mobileUsed)) {
+                                    is NetworkFetchDecision.Skip -> {
+                                        emptyList<ParsedJobListing>() to DirectCompanyFetchSummary(company.id, company.name, 0, skippedReason = netDecision.reasonCz)
+                                    }
+                                    NetworkFetchDecision.Allow -> {
+                                        directCompanyFetcher.fetchCompany(
+                                            company = company,
+                                            cooldownOption = cooldownOption
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        onProgress?.invoke(completedSources.incrementAndGet(), totalSources)
+                    }
+                }
+            }
+
+            portalDeferreds.awaitAll() to directDeferreds.awaitAll()
         }
+
+        val summaries = portalResults.map { it.second }
+        val directSummaries = directResults.map { it.second }
+        val allParsedListings = ArrayList<ParsedJobListing>(portalResults.sumOf { it.first.size } + directResults.sumOf { it.first.size })
+        portalResults.forEach { allParsedListings += it.first }
+        directResults.forEach { allParsedListings += it.first }
+
+        val totalFetched = allParsedListings.size
+        val aiListings = allParsedListings.filter { it.aiModelUsed.isNotBlank() }
+        val fetchedIds = allParsedListings.mapTo(linkedSetOf()) { it.id }
+
+        // Single consolidated dedup + scoring + transactional DB upsert (eliminates 15-30x Main/Room churn)
+        val newMatching = persistParsedListings(allParsedListings, config)
 
         val modelsUsed = aiListings.map { it.aiModelUsed }.toMutableSet()
         val contributions = mutableSetOf<AiContribution>()
@@ -599,22 +680,26 @@ class JobScoutRepository(context: Context) {
                 .sortedWith(compareByDescending<JobListingEntity> { it.matchScore in 35..85 }.thenByDescending { it.matchScore })
                 .take(checkBudget.remaining())
 
+            val enrichedUpdates = mutableListOf<JobListingEntity>()
             for (candidate in candidates) {
                 if (checkBudget.remaining() <= 0) break
                 val enriched = runCatching {
                     AiTaskExecutors.enrichJobRelevance(candidate, config, aiInferenceRouter, checkBudget)
                 }.getOrNull()
                 if (enriched != null) {
-                    jobDao.upsertAll(listOf(enriched.updatedJob))
+                    enrichedUpdates += enriched.updatedJob
                     modelsUsed += enriched.engine.shortLabel
                     contributions += AiContribution.SCORING
                     assistedJobIds += enriched.updatedJob.id
                 }
             }
+            if (enrichedUpdates.isNotEmpty()) {
+                jobDao.upsertAll(enrichedUpdates)
+            }
         }
         activeCheckBudget = null
 
-        return CheckRunResult(
+        CheckRunResult(
             checkedPortals = enabledPortals.size,
             newMatchingCount = newMatching,
             totalFetched = totalFetched,
@@ -626,7 +711,6 @@ class JobScoutRepository(context: Context) {
             aiContributions = contributions
         )
     }
-
     private suspend fun persistParsedListings(
         parsedList: List<ParsedJobListing>,
         config: FilterConfig
@@ -703,10 +787,12 @@ class JobScoutRepository(context: Context) {
 
         val keptIds = merged.map { it.id }.toSet()
         val obsoleteIds = existingAll.map { it.id }.filter { it !in keptIds }
-        if (obsoleteIds.isNotEmpty()) {
-            jobDao.deleteByIds(obsoleteIds)
+        db.withTransaction {
+            if (obsoleteIds.isNotEmpty()) {
+                jobDao.deleteByIds(obsoleteIds)
+            }
+            jobDao.upsertAll(merged)
         }
-        jobDao.upsertAll(merged)
 
         return merged.count { it.matchesFilters && !it.isHidden && it.dedupGroupKey !in existingGroupKeys && existingById[it.id] == null }
     }

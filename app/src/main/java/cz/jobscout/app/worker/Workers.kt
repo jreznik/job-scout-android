@@ -125,12 +125,22 @@ object WorkScheduler {
         )
     }
 
-    fun isPeriodicCheckScheduled(context: Context): Boolean = runCatching {
+    fun isPeriodicCheckScheduled(context: Context): Boolean =
+        readPeriodicCheckSchedule(context).first
+
+    fun readPeriodicCheckSchedule(context: Context): Pair<Boolean, Long?> = runCatching {
         val infos = WorkManager.getInstance(context)
             .getWorkInfosForUniqueWork(WORK_PERIODIC_CHECK)
             .get(1500, TimeUnit.MILLISECONDS)
-        infos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
-    }.getOrDefault(false)
+        val active = infos.firstOrNull {
+            it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING
+        }
+        val nextMillis = active
+            ?.takeIf { it.state == WorkInfo.State.ENQUEUED }
+            ?.nextScheduleTimeMillis
+            ?.takeIf { it > 0L && it < Long.MAX_VALUE }
+        (active != null) to nextMillis
+    }.getOrDefault(false to null)
 
     fun scheduleDailySummary(context: Context, settings: AppSettings) {
         val wm = WorkManager.getInstance(context)

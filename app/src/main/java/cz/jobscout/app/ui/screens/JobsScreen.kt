@@ -31,7 +31,28 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import cz.jobscout.app.domain.background.CheckProgress
+import cz.jobscout.app.domain.background.CheckProgressFormatter
+import cz.jobscout.app.domain.background.NextCheckFormatter
+import cz.jobscout.app.domain.background.NextCheckSchedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -86,7 +107,7 @@ import cz.jobscout.app.ui.PortalWebViewActivity
 import cz.jobscout.app.ui.theme.AiBadgeColors
 import cz.jobscout.app.ui.theme.ScoutColors
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun JobsScreen(
     jobs: List<JobListingEntity>,
@@ -119,7 +140,10 @@ fun JobsScreen(
     onUpdateApplicationStatus: (String, ApplicationStatus) -> Unit = { _, _ -> },
     onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null,
     getVerificationUrl: (String) -> String? = { id -> PortalId.fromId(id)?.let { it.searchUrls.firstOrNull() ?: it.loginUrl } },
-    onVerificationCompleted: (String) -> Unit = { onRetrySource(it) }
+    onVerificationCompleted: (String) -> Unit = { onRetrySource(it) },
+    checkProgress: CheckProgress? = null,
+    checkCompletionText: String? = null,
+    nextCheckSchedule: NextCheckSchedule = NextCheckSchedule(scheduled = false, nextRunAtMillis = null)
 ) {
     val context = LocalContext.current
     val verificationLauncher = rememberLauncherForActivityResult(
@@ -236,55 +260,136 @@ fun JobsScreen(
         }
     }
 
-    LazyColumn(
+    val refreshRotation by rememberInfiniteTransition(label = "refreshSpin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "refreshAngle"
+    )
+    val nextCheckLabel = remember(nextCheckSchedule) {
+        NextCheckFormatter.format(nextCheckSchedule, includeWifiHint = false)
+    }
+
+    PullToRefreshBox(
+        isRefreshing = isChecking,
+        onRefresh = onCheckNow,
         modifier = Modifier
             .fillMaxSize()
-            .background(ScoutColors.PaperBg),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(ScoutColors.PaperBg)
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Nabídky práce", style = MaterialTheme.typography.headlineMedium)
-                    val isFiltered = query.isNotBlank() || onlyHomeOffice || onlyFreshToday
-                    val countText = if (isFiltered) {
-                        "Nalezeno ${filtered.size} z ${jobs.size}"
-                    } else {
-                        formatJobsCountHeader(filtered.size, freshTodayCount)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item(contentType = "header") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Nabídky práce", style = MaterialTheme.typography.headlineMedium)
+                            val isFiltered = query.isNotBlank() || onlyHomeOffice || onlyFreshToday
+                            val countText = if (isFiltered) {
+                                "Nalezeno ${filtered.size} z ${jobs.size}"
+                            } else {
+                                formatJobsCountHeader(filtered.size, freshTodayCount)
+                            }
+                            Text(
+                                text = countText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ScoutColors.InkMuted
+                            )
+                            if (!isChecking) {
+                                Text(
+                                    text = nextCheckLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ScoutColors.InkMuted
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onCheckNow,
+                            enabled = !isChecking
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Zkontrolovat nové nabídky",
+                                tint = ScoutColors.ForestPrimary,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .graphicsLayer {
+                                        rotationZ = if (isChecking) refreshRotation else 0f
+                                    }
+                            )
+                        }
                     }
-                    Text(
-                        text = countText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ScoutColors.InkMuted
-                    )
-                }
-                Button(
-                    onClick = onCheckNow,
-                    enabled = !isChecking,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
-                ) {
-                    if (isChecking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Kontroluji…")
-                    } else {
-                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Zkontrolovat")
+
+                    AnimatedVisibility(
+                        visible = isChecking || !checkCompletionText.isNullOrBlank(),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isChecking) {
+                                if (checkProgress != null && checkProgress.total > 0) {
+                                    LinearProgressIndicator(
+                                        progress = { checkProgress.fraction },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(999.dp)),
+                                        color = ScoutColors.ForestPrimary,
+                                        trackColor = ScoutColors.ForestLight
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(999.dp)),
+                                        color = ScoutColors.ForestPrimary,
+                                        trackColor = ScoutColors.ForestLight
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 20.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (isChecking) {
+                                    Text(
+                                        text = CheckProgressFormatter.formatInProgress(checkProgress),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ScoutColors.InkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else if (!checkCompletionText.isNullOrBlank()) {
+                                    Text(
+                                        text = checkCompletionText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ScoutColors.ForestDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
         item {
             val active = profileState.activeProfile
@@ -474,7 +579,7 @@ fun JobsScreen(
         }
 
         if (filtered.isEmpty()) {
-            item {
+            item(contentType = "empty") {
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = ScoutColors.CardSurface),
@@ -483,19 +588,42 @@ fun JobsScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text("Zatím žádné odpovídající nabídky", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Přihlas se v záložce Portály na své účty (např. Jobs.cz a Prace.cz) a klepni nahoře na Zkontrolovat. Filtry si můžeš kdykoli upravit přes tlačítko Upravit.",
+                            "Přihlas se v záložce Portály na své účty (např. Jobs.cz a Prace.cz), potáhni obrazovku dolů nebo klepni na tlačítko níže. Filtry si můžeš kdykoli upravit přes tlačítko Upravit.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ScoutColors.InkMuted
                         )
+                        Button(
+                            onClick = onCheckNow,
+                            enabled = !isChecking,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ScoutColors.ForestPrimary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Aktualizuji nabídky…")
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Zkontrolovat nabídky")
+                            }
+                        }
                     }
                 }
             }
         } else {
-            items(filtered, key = { it.id }) { job ->
+            items(filtered, key = { it.id }, contentType = { "job_card" }) { job ->
                 JobCard(
                     job = job,
                     onOpen = {
@@ -506,6 +634,7 @@ fun JobsScreen(
                     onHide = { onHideJob(job.id) }
                 )
             }
+        }
         }
     }
 }

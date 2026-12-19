@@ -2,6 +2,7 @@ package cz.jobscout.app.domain.dedup
 
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.domain.fetcher.PortalHtmlParser
 import cz.jobscout.app.domain.packs.JsonValue
 import cz.jobscout.app.domain.packs.SimpleJson
 import java.net.URI
@@ -169,9 +170,29 @@ object JobDeduplicator {
         return sourceId
     }
 
-    fun deduplicate(items: List<JobListingEntity>): List<JobListingEntity> {
-        if (items.isEmpty()) return emptyList()
+    /**
+     * Backfills missing company, location, and salaryText from labeled snippet text
+     * (e.g. "Lokalita:Vyškov-Město Název firmy:ELEKON, s.r.o. Plat:45 000 – 55 000 Kč/měsíc").
+     */
+    fun backfillFromSnippet(item: JobListingEntity): JobListingEntity {
+        if (item.snippet.isBlank()) return item
+        val newCompany = if (item.company.isBlank()) PortalHtmlParser.extractLabeledCompanyFallback(item.snippet) else item.company
+        val newLocation = if (item.location.isBlank()) PortalHtmlParser.extractLabeledLocationFallback(item.snippet) else item.location
+        val newSalary = if (item.salaryText.isBlank()) PortalHtmlParser.extractSalaryFallback(item.snippet) else item.salaryText
+        if (newCompany == item.company && newLocation == item.location && newSalary == item.salaryText) {
+            return item
+        }
+        return item.copy(
+            company = newCompany,
+            location = newLocation,
+            salaryText = newSalary
+        )
+    }
 
+    fun deduplicate(rawItems: List<JobListingEntity>): List<JobListingEntity> {
+        if (rawItems.isEmpty()) return emptyList()
+
+        val items = rawItems.map { backfillFromSnippet(it) }
         val n = items.size
         val parent = IntArray(n) { it }
         fun find(x: Int): Int {
@@ -189,6 +210,16 @@ object JobDeduplicator {
             val ra = find(a)
             val rb = find(b)
             if (ra != rb) parent[rb] = ra
+        }
+
+        // Stage 0: Already-assigned non-blank dedupGroupKey match
+        val groupKeyIndex = mutableMapOf<String, Int>()
+        items.forEachIndexed { i, item ->
+            val gk = item.dedupGroupKey.trim()
+            if (gk.isNotEmpty()) {
+                val prev = groupKeyIndex[gk]
+                if (prev != null) union(prev, i) else groupKeyIndex[gk] = i
+            }
         }
 
         // Stage 1: Canonical URL match
@@ -210,6 +241,36 @@ object JobDeduplicator {
                 val key = "$c|$t|" + normalizeCity(item.location)
                 val prev = identityIndex[key]
                 if (prev != null) union(prev, i) else identityIndex[key] = i
+            }
+        }
+
+        // Stage 2b: Cross-portal exact title + city match when company was omitted on at least one portal
+        val titleCityIndex = mutableMapOf<String, MutableList<Int>>()
+        items.forEachIndexed { i, item ->
+            val t = normalizeTitle(item.title, item.location)
+            val city = normalizeCity(item.location)
+            if (t.length >= 10 && city.length >= 3) {
+                titleCityIndex.getOrPut("$t|$city") { mutableListOf() }.add(i)
+            }
+        }
+        for ((_, indices) in titleCityIndex) {
+            if (indices.size < 2) continue
+            for (aIdx in indices.indices) {
+                val i = indices[aIdx]
+                for (bIdx in (aIdx + 1) until indices.size) {
+                    val j = indices[bIdx]
+                    if (find(i) == find(j)) continue
+                    val itemA = items[i]
+                    val itemB = items[j]
+                    if (itemA.portalId == itemB.portalId) continue
+                    val compA = normalizeCompany(itemA.company)
+                    val compB = normalizeCompany(itemB.company)
+                    // Only merge when at least one side lacks company (when both have different non-empty companies, keep separate)
+                    if (compA.isNotEmpty() && compB.isNotEmpty() && compA != compB) continue
+                    if (kotlin.math.abs(itemA.fetchedAt - itemB.fetchedAt) <= WINDOW_30_DAYS_MS) {
+                        union(i, j)
+                    }
+                }
             }
         }
 
@@ -327,12 +388,27 @@ object JobDeduplicator {
     }
 
     fun computeGroupKey(item: JobListingEntity): String {
-        val raw = normalizedIdentityKey(item.company, item.title, item.location)
-            .ifBlank { canonicalizeUrl(item.url) }
-            .ifBlank { item.id }
+        val c = normalizeCompany(item.company)
+        val t = normalizeTitle(item.title, item.location)
+        val raw = if (c.isNotEmpty() && t.isNotEmpty()) {
+            "$c|$t|" + normalizeCity(item.location)
+        } else {
+            canonicalizeUrl(item.url).ifBlank { item.id }
+        }
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(raw.toByteArray(StandardCharsets.UTF_8))
         return "grp_" + digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Collapses any duplicate cluster members in Favorites (including legacy DB rows that shared
+     * a dedupGroupKey before canonicalization) into one canonical card with all merged sources,
+     * preserving newest-first order.
+     */
+    fun deduplicateFavorites(items: List<JobListingEntity>): List<JobListingEntity> {
+        if (items.isEmpty()) return emptyList()
+        if (items.size == 1) return listOf(backfillFromSnippet(items.first()))
+        return deduplicate(items).sortedByDescending { it.fetchedAt }
     }
 
     fun serializeMergedSources(sources: List<MergedSource>): String {

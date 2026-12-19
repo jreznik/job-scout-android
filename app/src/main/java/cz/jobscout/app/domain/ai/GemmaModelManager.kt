@@ -49,8 +49,16 @@ data class InstalledModelInfo(
     val file: File?,
     val diskSizeBytes: Long,
     val partFileBytes: Long,
-    val backendLabel: String
-)
+    val backendLabel: String,
+    val installedVariants: Set<GemmaModelVariant> = emptySet(),
+    val partVariants: Set<GemmaModelVariant> = emptySet()
+) {
+    fun isInstalled(target: GemmaModelVariant): Boolean =
+        target != GemmaModelVariant.NONE && (target in installedVariants || variant == target)
+
+    fun hasPartialDownload(target: GemmaModelVariant): Boolean =
+        target != GemmaModelVariant.NONE && target in partVariants
+}
 
 data class ModelDownloadProgress(
     val variant: GemmaModelVariant,
@@ -272,39 +280,85 @@ class GemmaModelManager(private val context: Context) {
         const val KEY_DOWNLOADED = "downloaded_bytes"
         const val KEY_TOTAL = "total_bytes"
         const val KEY_MESSAGE = "message"
-    }
 
-    fun inspectInstalled(): InstalledModelInfo {
-        if (!modelsDir.exists()) {
-            return InstalledModelInfo(GemmaModelVariant.NONE, null, 0L, 0L, "Pouze pravidla")
-        }
-        for (v in listOf(GemmaModelVariant.E4B, GemmaModelVariant.E2B)) {
-            val file = ResumableDownloadHelper.finalFileFor(modelsDir, v.fileName)
-            if (file.exists() && file.length() > 0L) {
-                val partBytes = ResumableDownloadHelper.partFileFor(modelsDir, v.fileName)
-                    .takeIf { it.exists() }?.length() ?: 0L
+        fun inspectInstalledIn(modelsDir: File): InstalledModelInfo {
+            if (!modelsDir.exists()) {
+                return InstalledModelInfo(GemmaModelVariant.NONE, null, 0L, 0L, "Pouze pravidla")
+            }
+            val variants = listOf(GemmaModelVariant.E4B, GemmaModelVariant.E2B)
+            val installedSet = linkedSetOf<GemmaModelVariant>()
+            val partSet = linkedSetOf<GemmaModelVariant>()
+            var primaryVariant = GemmaModelVariant.NONE
+            var primaryFile: File? = null
+            var primarySize = 0L
+            var primaryPartBytes = 0L
+            var firstPartVariant: GemmaModelVariant? = null
+            var firstPartBytes = 0L
+
+            for (v in variants) {
+                val file = ResumableDownloadHelper.finalFileFor(modelsDir, v.fileName)
+                val part = ResumableDownloadHelper.partFileFor(modelsDir, v.fileName)
+                val partLen = if (part.exists()) part.length() else 0L
+                if (partLen > 0L) {
+                    partSet += v
+                    if (firstPartVariant == null) {
+                        firstPartVariant = v
+                        firstPartBytes = partLen
+                    }
+                }
+                if (file.exists() && file.length() > 0L) {
+                    installedSet += v
+                    if (primaryVariant == GemmaModelVariant.NONE) {
+                        primaryVariant = v
+                        primaryFile = file
+                        primarySize = file.length()
+                        primaryPartBytes = partLen
+                    }
+                }
+            }
+
+            if (primaryVariant != GemmaModelVariant.NONE) {
                 return InstalledModelInfo(
-                    variant = v,
-                    file = file,
-                    diskSizeBytes = file.length(),
-                    partFileBytes = partBytes,
-                    backendLabel = "LiteRT-LM (GPU → CPU)"
+                    variant = primaryVariant,
+                    file = primaryFile,
+                    diskSizeBytes = primarySize,
+                    partFileBytes = primaryPartBytes,
+                    backendLabel = "LiteRT-LM (GPU → CPU)",
+                    installedVariants = installedSet,
+                    partVariants = partSet
                 )
             }
-        }
-        for (v in listOf(GemmaModelVariant.E2B, GemmaModelVariant.E4B)) {
-            val part = ResumableDownloadHelper.partFileFor(modelsDir, v.fileName)
-            if (part.exists() && part.length() > 0L) {
+            if (firstPartVariant != null) {
                 return InstalledModelInfo(
                     variant = GemmaModelVariant.NONE,
                     file = null,
                     diskSizeBytes = 0L,
-                    partFileBytes = part.length(),
-                    backendLabel = "Rozpracované stažení (" + v.id.uppercase() + ")"
+                    partFileBytes = firstPartBytes,
+                    backendLabel = "Rozpracované stažení (" + firstPartVariant.id.uppercase() + ")",
+                    installedVariants = emptySet(),
+                    partVariants = partSet
                 )
             }
+            return InstalledModelInfo(GemmaModelVariant.NONE, null, 0L, 0L, "Pouze pravidla")
         }
-        return InstalledModelInfo(GemmaModelVariant.NONE, null, 0L, 0L, "Pouze pravidla")
+
+        fun deleteModelIn(modelsDir: File, variant: GemmaModelVariant): Boolean {
+            if (variant == GemmaModelVariant.NONE || !modelsDir.exists()) return false
+            val finalFile = ResumableDownloadHelper.finalFileFor(modelsDir, variant.fileName)
+            val partFile = ResumableDownloadHelper.partFileFor(modelsDir, variant.fileName)
+            var deleted = false
+            if (finalFile.exists() && finalFile.delete()) deleted = true
+            if (partFile.exists() && partFile.delete()) deleted = true
+            return deleted
+        }
+    }
+
+    fun inspectInstalled(): InstalledModelInfo = inspectInstalledIn(modelsDir)
+
+    fun isInstalled(variant: GemmaModelVariant): Boolean {
+        if (variant == GemmaModelVariant.NONE || !modelsDir.exists()) return false
+        val file = ResumableDownloadHelper.finalFileFor(modelsDir, variant.fileName)
+        return file.exists() && file.length() > 0L
     }
 
     fun checkStorageFor(variant: GemmaModelVariant): StorageCheckResult =
@@ -341,6 +395,12 @@ class GemmaModelManager(private val context: Context) {
     fun cancelAndCleanPartFiles() {
         runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK_MODEL_DOWNLOAD) }
         cleanupOrphanPartFiles()
+    }
+
+    fun deleteModel(variant: GemmaModelVariant): Boolean {
+        if (variant == GemmaModelVariant.NONE) return false
+        runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK_MODEL_DOWNLOAD) }
+        return deleteModelIn(modelsDir, variant)
     }
 
     fun deleteInstalledModels() {

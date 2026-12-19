@@ -181,7 +181,7 @@ fun FavoritesScreen(
                 }
             }
         } else {
-            items(filtered, key = { it.id }) { job ->
+            items(filtered, key = { it.id }, contentType = { "favorite_card" }) { job ->
                 val portalName = PortalId.fromId(job.portalId)?.displayName ?: job.portalId
                 val appStatus = ApplicationStatus.fromId(job.applicationStatus)
                 var noteDraft by remember(job.id, job.userNote) { mutableStateOf(job.userNote) }

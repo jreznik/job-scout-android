@@ -225,12 +225,14 @@ fun JobDetailSheet(
             }
 
             Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = ScoutColors.CardBorder)
 
             // Scrollable body
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 2. Salary & key tags
@@ -284,7 +286,7 @@ fun JobDetailSheet(
                 HorizontalDivider(color = ScoutColors.CardBorder)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Stav přihlášky",
+                        text = "Stav",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = ScoutColors.InkPrimary

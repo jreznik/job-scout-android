@@ -94,6 +94,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val loadedAppSettings by vm.loadedAppSettings.collectAsStateWithLifecycle()
     val appSettings = loadedAppSettings ?: cz.jobscout.app.data.model.AppSettings.defaults()
     val isChecking by vm.isChecking.collectAsStateWithLifecycle()
+    val checkProgress by vm.checkProgress.collectAsStateWithLifecycle()
+    val checkCompletionText by vm.checkCompletionText.collectAsStateWithLifecycle()
+    val nextCheckSchedule by vm.nextCheckSchedule.collectAsStateWithLifecycle()
     val banner by vm.statusBanner.collectAsStateWithLifecycle()
     val wifiUrl by vm.wifiServerUrl.collectAsStateWithLifecycle()
     val profileState by vm.profileState.collectAsStateWithLifecycle()
@@ -131,6 +134,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshActiveAiEngine()
+                vm.refreshNextCheckSchedule()
                 refreshSystemPermissions()
             }
         }
@@ -296,7 +300,10 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onUpdateApplicationStatus = vm::updateApplicationStatus,
                     onFetchFullDescription = vm::fetchFullJobDescription,
                     getVerificationUrl = vm::getVerificationUrlForPortal,
-                    onVerificationCompleted = vm::onPortalVerificationCompleted
+                    onVerificationCompleted = vm::onPortalVerificationCompleted,
+                    checkProgress = checkProgress,
+                    checkCompletionText = checkCompletionText,
+                    nextCheckSchedule = nextCheckSchedule
                 )
                 1 -> FavoritesScreen(
                     favorites = favorites,
@@ -356,6 +363,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onApproveParserFix = vm::approveParserFix,
                     onRejectParserFix = vm::rejectParserFix,
                     backgroundHealth = vm.getBackgroundHealthStatus(appSettings).copy(batteryUnrestricted = permState.batteryOptimizationExempt),
+                    nextCheckSchedule = nextCheckSchedule,
                     notificationsAllowed = permState.notificationsAllowed,
                     onRequestBatteryExemption = launchBatteryExemption,
                     onOpenAbout = { manualAboutOpen = true },

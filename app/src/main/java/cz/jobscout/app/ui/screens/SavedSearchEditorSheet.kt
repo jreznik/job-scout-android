@@ -100,7 +100,7 @@ fun SavedSearchesBottomSheet(
                         onDeleteSearch(target.id)
                         deleteCandidate = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.WarnInk)
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.WarnInk, contentColor = Color.White)
                 ) {
                     Text("Smazat")
                 }

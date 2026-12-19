@@ -75,6 +75,8 @@ import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
 import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
+import cz.jobscout.app.domain.background.NextCheckFormatter
+import cz.jobscout.app.domain.background.NextCheckSchedule
 import cz.jobscout.app.domain.background.OemBackgroundGuide
 import cz.jobscout.app.domain.background.OemVendor
 import cz.jobscout.app.ui.theme.ScoutColors
@@ -103,7 +105,7 @@ fun SettingsScreen(
     onStartModelDownload: (GemmaModelVariant) -> Unit = {},
     onPauseModelDownload: () -> Unit = {},
     onCancelModelDownload: () -> Unit = {},
-    onDeleteModel: () -> Unit = {},
+    onDeleteModel: (GemmaModelVariant) -> Unit = {},
     pendingParserFixes: List<PendingParserFixEntity> = emptyList(),
     aiUsageSummary: AiUsageSummary = AiUsageSummary.EMPTY,
     activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, "Režim pravidel"),
@@ -119,6 +121,7 @@ fun SettingsScreen(
     onApproveParserFix: (String) -> Unit = {},
     onRejectParserFix: (String) -> Unit = {},
     backgroundHealth: BackgroundHealthStatus? = null,
+    nextCheckSchedule: NextCheckSchedule = NextCheckSchedule(scheduled = false, nextRunAtMillis = null),
     onOpenAbout: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -330,6 +333,13 @@ fun SettingsScreen(
                         )
                         Text(
                             text = "Poslední kontrola na pozadí: $lastRunFormatted",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                        Text(
+                            text = remember(nextCheckSchedule) {
+                                NextCheckFormatter.format(nextCheckSchedule, includeWifiHint = true)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = ScoutColors.InkMuted
                         )
