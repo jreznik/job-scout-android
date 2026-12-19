@@ -13,8 +13,18 @@ import java.net.NetworkInterface
 
 class LocalWifiServer(
     port: Int,
-    private val repository: JobScoutRepository
+    private val repository: JobScoutRepository,
+    private val mcpEnabledProvider: () -> Boolean = { false },
+    private val mcpTokenProvider: () -> String? = { null },
+    serverVersion: String = repository.getAppVersionName()
 ) : NanoHTTPD(port) {
+
+    private val mcpHandler = McpServerHandler(
+        backend = RepositoryMcpBackend(repository),
+        serverVersion = serverVersion,
+        isEnabled = mcpEnabledProvider,
+        expectedTokenProvider = mcpTokenProvider
+    )
 
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"
@@ -22,6 +32,7 @@ class LocalWifiServer(
 
         return try {
             when {
+                uri == "/mcp" || uri == "/mcp/" -> handleMcpRequest(session, method)
                 uri == "/" && method == Method.GET -> {
                     newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", renderHtml())
                 }
@@ -59,6 +70,42 @@ class LocalWifiServer(
         } catch (_: Exception) {
             newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain; charset=utf-8", "Interní chyba serveru.")
         }
+    }
+
+    private fun handleMcpRequest(session: IHTTPSession, method: Method): Response {
+        val authHeader = session.headers.entries
+            .firstOrNull { it.key.equals("authorization", ignoreCase = true) }
+            ?.value
+        val rawBody = if (method == Method.POST) {
+            val files = mutableMapOf<String, String>()
+            session.parseBody(files)
+            files["postData"].orEmpty()
+        } else {
+            null
+        }
+        val mcpResponse = runBlocking {
+            mcpHandler.handleRequest(
+                httpMethod = method.name,
+                authorizationHeader = authHeader,
+                body = rawBody
+            )
+        }
+        val status = toNanoStatus(mcpResponse.statusCode)
+        return newFixedLengthResponse(status, mcpResponse.contentType, mcpResponse.body).apply {
+            mcpResponse.headers.forEach { (k, v) -> addHeader(k, v) }
+        }
+    }
+
+    private fun toNanoStatus(code: Int): Response.IStatus = when (code) {
+        200 -> Response.Status.OK
+        202 -> Response.Status.ACCEPTED
+        204 -> Response.Status.NO_CONTENT
+        400 -> Response.Status.BAD_REQUEST
+        401 -> Response.Status.UNAUTHORIZED
+        403 -> Response.Status.FORBIDDEN
+        404 -> Response.Status.NOT_FOUND
+        405 -> Response.Status.METHOD_NOT_ALLOWED
+        else -> Response.Status.INTERNAL_ERROR
     }
 
     private fun parseBodyParams(session: IHTTPSession): Map<String, String> {

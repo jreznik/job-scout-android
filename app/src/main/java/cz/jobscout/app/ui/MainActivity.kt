@@ -109,6 +109,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val nextCheckSchedule by vm.nextCheckSchedule.collectAsStateWithLifecycle()
     val banner by vm.statusBanner.collectAsStateWithLifecycle()
     val wifiUrl by vm.wifiServerUrl.collectAsStateWithLifecycle()
+    val mcpToken by vm.mcpToken.collectAsStateWithLifecycle()
     val profileState by vm.profileState.collectAsStateWithLifecycle()
     val userProfile by vm.userProfile.collectAsStateWithLifecycle()
     val learnedPreference by vm.learnedPreference.collectAsStateWithLifecycle()
@@ -420,8 +421,11 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                 3 -> SettingsScreen(
                     appSettings = appSettings,
                     wifiServerUrl = wifiUrl,
+                    mcpToken = mcpToken,
                     onUpdateSettings = vm::updateAppSettings,
                     onToggleWifiServer = vm::setWifiServerEnabled,
+                    onToggleMcpServer = vm::setMcpServerEnabled,
+                    onRotateMcpToken = vm::rotateMcpToken,
                     sourceHealth = sourceHealth,
                     onRetrySource = vm::retrySource,
                     onDisableSource = vm::disableSource,

@@ -192,12 +192,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _wifiServerUrl = MutableStateFlow<String?>(null)
     val wifiServerUrl: StateFlow<String?> = _wifiServerUrl.asStateFlow()
 
+    private val _mcpToken = MutableStateFlow<String?>(null)
+    val mcpToken: StateFlow<String?> = _mcpToken.asStateFlow()
+
     private var wifiServer: LocalWifiServer? = null
 
     init {
         viewModelScope.launch {
             repo.ensureInitialized()
             val settings = repo.getAppSettings()
+            if (settings.mcpServerEnabled) {
+                _mcpToken.value = repo.getOrCreateMcpToken()
+            } else {
+                _mcpToken.value = repo.getMcpToken()
+            }
             if (settings.wifiServerEnabled) {
                 startWifiServerInternal(settings.wifiServerPort)
             }
@@ -635,10 +643,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setMcpServerEnabled(enabled: Boolean) = viewModelScope.launch {
+        val current = repo.getAppSettings()
+        if (enabled) {
+            _mcpToken.value = repo.getOrCreateMcpToken()
+            val wifiRunning = wifiServer != null || startWifiServerInternal(current.wifiServerPort)
+            repo.saveAppSettings(
+                current.copy(
+                    wifiServerEnabled = wifiRunning,
+                    mcpServerEnabled = wifiRunning
+                )
+            )
+        } else {
+            repo.saveAppSettings(current.copy(mcpServerEnabled = false))
+        }
+    }
+
+    fun rotateMcpToken() = viewModelScope.launch {
+        _mcpToken.value = repo.rotateMcpToken()
+        _statusBanner.value = "Přístupový token pro MCP server byl obnoven."
+    }
+
     private fun startWifiServerInternal(port: Int): Boolean {
         stopWifiServerInternal()
         return try {
-            val server = LocalWifiServer(port, repo)
+            val server = LocalWifiServer(
+                port = port,
+                repository = repo,
+                mcpEnabledProvider = { loadedAppSettings.value?.mcpServerEnabled == true },
+                mcpTokenProvider = { _mcpToken.value ?: repo.getMcpToken() }
+            )
             server.start()
             wifiServer = server
             val ip = LocalWifiServer.getLocalWifiIpAddress() ?: "127.0.0.1"

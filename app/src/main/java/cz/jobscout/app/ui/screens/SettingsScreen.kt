@@ -29,6 +29,10 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -88,6 +92,8 @@ import cz.jobscout.app.domain.background.NextCheckFormatter
 import cz.jobscout.app.domain.background.NextCheckSchedule
 import cz.jobscout.app.domain.background.OemBackgroundGuide
 import cz.jobscout.app.domain.background.OemVendor
+import cz.jobscout.app.server.McpServerHandler
+import cz.jobscout.app.server.McpTokenStore
 import cz.jobscout.app.ui.theme.JobScoutSwitchDefaults
 import cz.jobscout.app.ui.theme.ScoutColors
 import java.text.SimpleDateFormat
@@ -99,8 +105,11 @@ import java.util.Locale
 fun SettingsScreen(
     appSettings: AppSettings,
     wifiServerUrl: String?,
+    mcpToken: String? = null,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onToggleWifiServer: (Boolean) -> Unit,
+    onToggleMcpServer: (Boolean) -> Unit = {},
+    onRotateMcpToken: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit,
     userProfile: UserProfileEntity? = null,
     learnedPreference: LearnedPreferenceEntity? = null,
@@ -552,6 +561,124 @@ fun SettingsScreen(
                         if (copiedNotice) {
                             Text("Adresa zkopírována do schránky.", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestPrimary)
                         }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = ScoutColors.CardBorder)
+
+                    var mcpTokenVisible by remember { mutableStateOf(false) }
+                    var mcpCopiedMessage by remember { mutableStateOf<String?>(null) }
+
+                    SettingsToggleRow(
+                        title = "MCP server pro AI asistenty",
+                        subtitle = "Umožní připojit externího AI asistenta (např. Claude, Cursor, Grok) na stejné Wi-Fi k tvým nabídkám a anonymizovanému pracovnímu profilu.",
+                        checked = appSettings.mcpServerEnabled,
+                        onCheckedChange = onToggleMcpServer
+                    )
+
+                    if (appSettings.mcpServerEnabled) {
+                        if (!wifiServerUrl.isNullOrBlank() && !mcpToken.isNullOrBlank()) {
+                            val mcpEndpoint = wifiServerUrl.trimEnd('/') + "/mcp"
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ScoutColors.ForestLight,
+                                border = BorderStroke(1.dp, ScoutColors.ForestBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("MCP endpoint:", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestDark)
+                                            Text(mcpEndpoint, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = ScoutColors.ForestDark)
+                                        }
+                                        IconButton(onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("JobScout MCP URL", mcpEndpoint))
+                                            mcpCopiedMessage = "MCP adresa zkopírována do schránky."
+                                        }) {
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Kopírovat MCP adresu", tint = ScoutColors.ForestDark)
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = ScoutColors.ForestBorder)
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Key, contentDescription = null, tint = ScoutColors.ForestDark, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Přístupový token:", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestDark)
+                                            Text(
+                                                text = if (mcpTokenVisible) mcpToken else McpTokenStore.maskToken(mcpToken),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = ScoutColors.ForestDark
+                                            )
+                                        }
+                                        IconButton(onClick = { mcpTokenVisible = !mcpTokenVisible }) {
+                                            Icon(
+                                                imageVector = if (mcpTokenVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                contentDescription = if (mcpTokenVisible) "Skrýt token" else "Zobrazit token",
+                                                tint = ScoutColors.ForestDark
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("JobScout MCP token", mcpToken))
+                                            mcpCopiedMessage = "Přístupový token zkopírován do schránky."
+                                        }) {
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Kopírovat token", tint = ScoutColors.ForestDark)
+                                        }
+                                    }
+
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val snippet = McpServerHandler.buildClientConfigJson(mcpEndpoint, mcpToken)
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("JobScout MCP config", snippet))
+                                                mcpCopiedMessage = "Konfigurace MCP (JSON) zkopírována do schránky."
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, ScoutColors.ForestPrimary)
+                                        ) {
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.ForestDark)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Zkopírovat konfiguraci (JSON)", color = ScoutColors.ForestDark)
+                                        }
+
+                                        TextButton(onClick = {
+                                            onRotateMcpToken()
+                                            mcpCopiedMessage = null
+                                        }) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.ForestDark)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Obnovit token", color = ScoutColors.ForestDark)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!mcpCopiedMessage.isNullOrBlank()) {
+                                Text(mcpCopiedMessage!!, style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestPrimary)
+                            }
+                        } else {
+                            Text(
+                                "Pro spuštění MCP endpointu zapni sdílení na Wi-Fi výše.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ScoutColors.InkMuted
+                            )
+                        }
+
+                        Text(
+                            "Přes MCP se sdílejí jen pracovní dovednosti, preference a nabídky — nikdy jméno, věk, pohlaví ani kontakty.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
                     }
                 }
             }

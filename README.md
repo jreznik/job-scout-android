@@ -14,6 +14,7 @@ JobScout vznikl jako **vibecoded aplikace vytvořená s Grokem** — s důrazem 
 - **Přehled přihlášek (*V procesu*):** sledování stavu každé rozjednané pozice (fáze od zájmu přes poslané CV po pohovor a nabídku), plánování kol pohovorů s jedním klepnutím do kalendáře, poznámky a rychlé kontakty.
 - **Volitelný lokální profil a tipy k CV:** možnost vyplnit pracovní profil ručně, importovat životopis (PDF, DOCX, TXT) nebo veřejný LinkedIn a u konkrétní nabídky hned vidět, které dovednosti už máš a co v CV zvýraznit.
 - **Úvodní průvodce a vzhled:** přeskočitelný tříkrokový průvodce při prvním spuštění (kdykoli dostupný znovu z *Nastavení*), světlý i tmavý režim.
+- **Sdílení na Wi-Fi a vestavěný MCP server:** prohlížení nabídek v prohlížeči na počítači ve stejné síti a volitelný endpoint `/mcp` (Streamable HTTP, JSON-RPC 2.0 s Bearer tokenem) pro připojení externích AI asistentů kompatibilních s MCP (např. Claude, Cursor, Grok) k nabídkám, uloženým hledáním a anonymizovanému pracovnímu profilu.
 
 ---
 

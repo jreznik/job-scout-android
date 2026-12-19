@@ -50,6 +50,7 @@ import cz.jobscout.app.domain.ai.cloud.CloudAiClient
 import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
 import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.ai.cloud.SecureApiKeyStore
+import cz.jobscout.app.server.McpTokenStore
 import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.fetcher.BlockedUrlStore
@@ -135,6 +136,7 @@ class JobScoutRepository(context: Context) {
     val gemmaModelManager = GemmaModelManager(appContext)
     private val networkStateProvider = AndroidNetworkStateProvider(appContext)
     val secureApiKeyStore: SecureApiKeyStore = SecureApiKeyStore.createAndroid(appContext)
+    val mcpTokenStore: McpTokenStore = McpTokenStore.createAndroid(appContext)
     val blockedUrlStore: BlockedUrlStore = SharedPrefsBlockedUrlStore.create(appContext)
 
     private val sharedHttpClient: OkHttpClient = OkHttpClient.Builder()
@@ -510,6 +512,28 @@ class JobScoutRepository(context: Context) {
 
     suspend fun getMatchingJobsSync(): List<JobListingEntity> = filterOutNonJobPromo(jobDao.getMatchingJobsSync())
     suspend fun getFavoritesSync(): List<JobListingEntity> = filterOutNonJobPromo(jobDao.getFavoritesSync())
+    suspend fun getJobByIdSync(id: String): JobListingEntity? = jobDao.getById(id)
+    suspend fun getHiddenJobsSync(): List<JobListingEntity> =
+        filterOutNonJobPromo(jobDao.getAllSync().filter { it.isHidden }).sortedByDescending { it.fetchedAt }
+    suspend fun getApplicationsMapSync(): Map<String, JobApplicationEntity> =
+        applicationDao.getAllSync().associateBy { it.jobId }
+    suspend fun getApplicationByJobIdSync(jobId: String): JobApplicationEntity? =
+        applicationDao.getByJobId(jobId)
+    suspend fun getInProgressJobsSync(): List<Pair<JobListingEntity, JobApplicationEntity>> {
+        val apps = applicationDao.getAllSync()
+        if (apps.isEmpty()) return emptyList()
+        val jobsById = filterOutNonJobPromo(jobDao.getAllSync().filter { !it.isHidden }).associateBy { it.id }
+        return apps.mapNotNull { app -> jobsById[app.jobId]?.let { job -> job to app } }
+    }
+    suspend fun getWorkProfileSnapshotSync(): WorkProfileSnapshot =
+        userProfileDao.getProfileSync()?.toWorkProfileSnapshot() ?: WorkProfileSnapshot.EMPTY
+
+    fun getMcpToken(): String? = mcpTokenStore.getToken()
+    fun getOrCreateMcpToken(): String = mcpTokenStore.getOrCreateToken()
+    fun rotateMcpToken(): String = mcpTokenStore.rotateToken()
+    fun getAppVersionName(): String = runCatching {
+        appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+    }.getOrNull().orEmpty().ifBlank { "0.8.0" }
     suspend fun countUnreadMatching(): Int = jobDao.countUnreadMatching()
 
     suspend fun saveFilterConfig(config: FilterConfig) {
