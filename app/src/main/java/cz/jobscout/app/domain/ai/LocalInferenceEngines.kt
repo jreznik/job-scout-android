@@ -14,6 +14,7 @@ import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.mlkit.genai.prompt.Generation
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.domain.ai.cloud.AiCompletionResult
+import cz.jobscout.app.domain.security.SecretRedactor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -84,7 +85,7 @@ class InMemoryNativeCrashStore : NativeCrashStore {
  */
 class NativeCrashCircuitBreaker(
     private val store: NativeCrashStore,
-    private val runtimeVersionTag: String = LITERTLM_VERSION_TAG
+    val runtimeVersionTag: String = LITERTLM_VERSION_TAG
 ) {
     private val lock = Any()
 
@@ -139,7 +140,7 @@ class NativeCrashCircuitBreaker(
     }
 
     companion object {
-        const val LITERTLM_VERSION_TAG = "litertlm-0.16.1"
+        const val LITERTLM_VERSION_TAG = "litertlm-0.21.0"
         private const val KEY_IN_FLIGHT = "native_in_flight_model"
         private const val KEY_TRIPPED_MODEL = "native_tripped_model"
         private const val KEY_TRIPPED_REASON = "native_tripped_reason"
@@ -149,10 +150,113 @@ class NativeCrashCircuitBreaker(
     }
 }
 
+enum class LiteRtBackendKind(val label: String) {
+    GPU("GPU"),
+    CPU("CPU")
+}
+
+data class LiteRtInitAttempt(
+    val backend: LiteRtBackendKind,
+    val useCacheDir: Boolean,
+    val wipeCacheBeforeAttempt: Boolean
+)
+
 /**
- * Real on-device Gemma 4 inference via Google's LiteRT-LM Android SDK 0.16.1 (Apache-2.0).
+ * Pure, testable planner and diagnostic formatter for LiteRT-LM engine initialization:
+ * - Isolates XNNPACK / GPU shader caches per SDK version so stale files from older LiteRT-LM
+ *   releases never poison engine creation.
+ * - Follows Google AI Edge Gallery's Gemma 4 recommendation (GPU primary for lower RAM & faster
+ *   TTFT, automatic fallback to CPU for devices with incompatible OpenCL/OpenGL drivers).
+ * - If initialization fails with a cache directory, wipes the versioned cache subdir and retries
+ *   with `cacheDir = null` before falling back to the secondary backend.
+ */
+object LiteRtInitPolicy {
+    const val MAX_ERROR_CHARS = 420
+
+    fun versionedCacheDir(baseCacheDir: File, runtimeVersionTag: String): File {
+        val safeTag = runtimeVersionTag.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(baseCacheDir, safeTag)
+    }
+
+    fun buildAttemptPlan(primary: LiteRtBackendKind = LiteRtBackendKind.GPU): List<LiteRtInitAttempt> {
+        val secondary = if (primary == LiteRtBackendKind.GPU) LiteRtBackendKind.CPU else LiteRtBackendKind.GPU
+        return listOf(
+            LiteRtInitAttempt(backend = primary, useCacheDir = true, wipeCacheBeforeAttempt = false),
+            LiteRtInitAttempt(backend = primary, useCacheDir = false, wipeCacheBeforeAttempt = true),
+            LiteRtInitAttempt(backend = secondary, useCacheDir = true, wipeCacheBeforeAttempt = false),
+            LiteRtInitAttempt(backend = secondary, useCacheDir = false, wipeCacheBeforeAttempt = true)
+        )
+    }
+
+    fun <T> initializeWithFallback(
+        plan: List<LiteRtInitAttempt>,
+        versionedCacheDir: File,
+        wipeDir: (File) -> Unit = { dir -> runCatching { dir.deleteRecursively() } },
+        prepareDir: (File) -> Unit = { dir -> if (!dir.exists()) dir.mkdirs() },
+        createAndInit: (LiteRtInitAttempt, File?) -> T
+    ): Pair<LiteRtInitAttempt, T> {
+        val errors = mutableListOf<String>()
+        var lastError: Throwable? = null
+
+        for (attempt in plan) {
+            if (attempt.wipeCacheBeforeAttempt) {
+                wipeDir(versionedCacheDir)
+            }
+            val cacheDirToUse = if (attempt.useCacheDir) {
+                prepareDir(versionedCacheDir)
+                versionedCacheDir
+            } else {
+                null
+            }
+            try {
+                val created = createAndInit(attempt, cacheDirToUse)
+                return attempt to created
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutOfMemoryError) {
+                throw e
+            } catch (e: UnsatisfiedLinkError) {
+                throw e
+            } catch (e: Throwable) {
+                lastError = e
+                val mode = if (attempt.useCacheDir) "cache" else "no-cache"
+                val msg = sanitizeErrorBody(e.message)
+                val summary = "${attempt.backend.label}($mode): $msg"
+                if (errors.none { it == summary }) {
+                    errors += summary
+                }
+            }
+        }
+
+        val combined = if (errors.isNotEmpty()) {
+            errors.joinToString(" | ")
+        } else {
+            sanitizeErrorBody(lastError?.message)
+        }
+        throw IllegalStateException(combined, lastError)
+    }
+
+    fun formatFailureMessage(prefix: String, error: Throwable, maxChars: Int = MAX_ERROR_CHARS): String {
+        val raw = error.message?.takeIf { it.isNotBlank() } ?: error::class.java.simpleName
+        val cleaned = sanitizeErrorBody(raw)
+        val clipped = if (cleaned.length > maxChars) cleaned.take(maxChars - 1) + "…" else cleaned
+        return prefix + clipped
+    }
+
+    fun sanitizeErrorBody(raw: String?): String {
+        val redacted = SecretRedactor.redact(raw.orEmpty())
+            .replace(Regex("[\r\n\t]+"), " ")
+            .replace(Regex(" {2,}"), " ")
+            .trim()
+        return redacted.ifBlank { "neznámá chyba" }
+    }
+}
+
+/**
+ * Real on-device Gemma 4 inference via Google's LiteRT-LM Android SDK 0.21.0 (Apache-2.0).
  * Loads the downloaded .litertlm model file from [GemmaModelManager] lazily, caches a single
- * synchronized [Engine] behind a Mutex + native lock, and guards every native JNI call with
+ * synchronized [Engine] behind a Mutex + native lock, uses version-isolated cache directories
+ * with automatic GPU <-> CPU and cache-wipe fallback, and guards every native JNI call with
  * [NativeCrashCircuitBreaker] so a native SIGABRT/SIGSEGV can never cause a crash loop.
  */
 class LiteRtLmInferenceEngine(
@@ -164,6 +268,7 @@ class LiteRtLmInferenceEngine(
     private val engineLock = Any()
     private var loadedModelPath: String? = null
     private var loadedVariant: GemmaModelVariant = GemmaModelVariant.NONE
+    private var loadedBackendKind: LiteRtBackendKind? = null
     private var cachedEngine: Engine? = null
 
     override val engine: AiEngine
@@ -221,7 +326,7 @@ class LiteRtLmInferenceEngine(
 
         mutex.withLock {
             try {
-                withTimeout(45_000L) {
+                withTimeout(60_000L) {
                     crashBreaker.beginNativeCall(modelKey)
                     try {
                         val replyText = synchronized(engineLock) {
@@ -275,7 +380,7 @@ class LiteRtLmInferenceEngine(
                 AiCompletionResult.Failure("Nativní knihovna LiteRT-LM není na tomto zařízení podporována.")
             } catch (e: Throwable) {
                 AiCompletionResult.Failure(
-                    "Lokální model Gemma 4 selhal: " + (e.message?.take(80) ?: "neznámá chyba")
+                    LiteRtInitPolicy.formatFailureMessage("Lokální model Gemma 4 selhal: ", e)
                 )
             }
         }
@@ -287,18 +392,38 @@ class LiteRtLmInferenceEngine(
             return current
         }
         releaseEngineLocked()
-        if (!cacheDir.exists()) cacheDir.mkdirs()
-        val config = EngineConfig(
-            modelPath = modelFile.absolutePath,
-            backend = Backend.CPU(),
-            maxNumTokens = 2048,
-            cacheDir = cacheDir.absolutePath
-        )
-        val eng = Engine(config)
-        eng.initialize()
+
+        val versionedDir = LiteRtInitPolicy.versionedCacheDir(cacheDir, crashBreaker.runtimeVersionTag)
+        val plan = LiteRtInitPolicy.buildAttemptPlan(primary = loadedBackendKind ?: LiteRtBackendKind.GPU)
+
+        val (winningAttempt, eng) = LiteRtInitPolicy.initializeWithFallback(
+            plan = plan,
+            versionedCacheDir = versionedDir
+        ) { attempt, dir ->
+            val backend = when (attempt.backend) {
+                LiteRtBackendKind.GPU -> Backend.GPU()
+                LiteRtBackendKind.CPU -> Backend.CPU()
+            }
+            val config = EngineConfig(
+                modelPath = modelFile.absolutePath,
+                backend = backend,
+                maxNumTokens = 2048,
+                cacheDir = dir?.absolutePath
+            )
+            val candidate = Engine(config)
+            try {
+                candidate.initialize()
+                candidate
+            } catch (t: Throwable) {
+                runCatching { candidate.close() }
+                throw t
+            }
+        }
+
         cachedEngine = eng
         loadedModelPath = modelFile.absolutePath
         loadedVariant = variant
+        loadedBackendKind = winningAttempt.backend
         return eng
     }
 
@@ -378,7 +503,9 @@ class MlKitAiCoreInferenceEngine : TextInferenceBackend {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            AiCompletionResult.Failure("AICore selhal: " + (e.message?.take(80) ?: "nedostupný"))
+            AiCompletionResult.Failure(
+                LiteRtInitPolicy.formatFailureMessage("AICore selhal: ", e)
+            )
         }
     }
 }

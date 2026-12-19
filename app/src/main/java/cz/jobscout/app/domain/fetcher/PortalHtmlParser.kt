@@ -4,6 +4,7 @@ import cz.jobscout.app.data.model.PortalId
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.security.MessageDigest
+import java.text.Normalizer
 
 data class ParsedJobListing(
     val id: String,
@@ -578,6 +579,7 @@ object PortalHtmlParser {
                 val title = link.text().trim()
                 if (title.length < 6 || title.length > 140) continue
                 if (!looksLikeJobUrl(portal, href, rules.jobUrlHints)) continue
+                if (isNonJobPromoOrBoilerplate(title, href)) continue
                 val parentText = link.parent()?.text()?.trim().orEmpty()
                 val normUrl = normalizeUrl(href)
                 val id = stableId(sourceId, normUrl, title, defaultCompany)
@@ -627,6 +629,7 @@ object PortalHtmlParser {
             linkEl.text()
         )
         if (title.length < 3) return null
+        if (isNonJobPromoOrBoilerplate(title, url)) return null
 
         val cardText = card.text().replace(Regex("[\\s\\u00A0\\u202F\\u2009]+"), " ").trim()
         val rawSnippet = firstNonBlank(
@@ -775,6 +778,71 @@ object PortalHtmlParser {
         }
         val bytes = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
         return bytes.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    private val NON_JOB_TITLE_PATTERNS = listOf(
+        "nechte si zasilat",
+        "hlidaci pes",
+        "hlidaciho psa",
+        "vytvorit hlidaciho",
+        "nastavit hlidaciho",
+        "dostavejte nove nabidky",
+        "dostavat nove nabidky",
+        "dostavejte upozorneni",
+        "upozorneni na nove nabidky",
+        "upozorneni na nove inzeraty",
+        "upozorneni e-mailem",
+        "upozorneni emailem",
+        "novinky podle vasich kriterii",
+        "novinky e-mailem",
+        "novinky emailem",
+        "novinky do e-mailu",
+        "novinky do emailu",
+        "prihlasit se k odberu",
+        "odber novinek",
+        "create job alert",
+        "get job alerts",
+        "save this search",
+        "ulozit hledani",
+        "ulozit toto hledani",
+        "nahrat zivotopis",
+        "nahrajte zivotopis",
+        "vlozit zivotopis",
+        "vlozte svuj zivotopis",
+        "inzerujte u nas",
+        "vlozit inzerat",
+        "hledate zamestnance"
+    )
+
+    private val NON_JOB_URL_SEGMENTS = listOf(
+        "/hlidaci-pes",
+        "/job-alert",
+        "/jobalert",
+        "/agent/",
+        "/newsletter",
+        "/prihlaseni",
+        "/registrace",
+        "/login",
+        "/signin",
+        "/signup",
+        "/ochrana-osobnich-udaju",
+        "/podminky-pouziti",
+        "/cookies"
+    )
+
+    internal fun isNonJobPromoOrBoilerplate(title: String, url: String): Boolean {
+        val normTitle = Normalizer.normalize(title.lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (NON_JOB_TITLE_PATTERNS.any { normTitle.contains(it) }) {
+            return true
+        }
+        val normUrlPath = url.lowercase().substringBefore("?").substringBefore("#")
+        if (NON_JOB_URL_SEGMENTS.any { normUrlPath.contains(it) }) {
+            return true
+        }
+        return false
     }
 
     private fun firstNonBlank(vararg values: String?): String =

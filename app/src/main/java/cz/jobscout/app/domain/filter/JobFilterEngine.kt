@@ -331,7 +331,7 @@ object JobFilterEngine {
             val place = CzechCities.locate(candidate.location, candidate.title + " " + candidate.snippet)
             if (place != null) {
                 distanceKm = CzechCities.haversineKm(
-                    config.residenceLat!!, config.residenceLng!!, place.lat, place.lng
+                    config.residenceLat, config.residenceLng, place.lat, place.lng
                 )
             }
         }

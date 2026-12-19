@@ -29,7 +29,7 @@ object HtmlSkeletonBuilder {
         for (tag in STRIP_TAGS) {
             doc.select(tag).remove()
         }
-        val body = doc.body() ?: return ""
+        val body = doc.body()
         val sb = StringBuilder()
         appendNode(body, sb, maxChars)
         return sb.toString()
