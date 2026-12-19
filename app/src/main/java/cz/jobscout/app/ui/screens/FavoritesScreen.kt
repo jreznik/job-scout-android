@@ -46,6 +46,7 @@ import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.HrJargonReport
+import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.filter.JobSearchEngine
 import cz.jobscout.app.ui.ExternalBrowserHelper
 import cz.jobscout.app.ui.PortalWebViewActivity
@@ -62,7 +63,9 @@ fun FavoritesScreen(
     onUpdateApplicationStatus: (String, ApplicationStatus) -> Unit = { _, _ -> },
     onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null,
     activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
-    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null
+    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null,
+    localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
+    onResetLocalGemmaCrashGuard: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -97,7 +100,9 @@ fun FavoritesScreen(
             },
             onFetchFullDescription = onFetchFullDescription,
             activeAiResolution = activeAiResolution,
-            onExplainJobWithAi = onExplainJobWithAi
+            onExplainJobWithAi = onExplainJobWithAi,
+            localAiDiagnostics = localAiDiagnostics,
+            onResetLocalGemmaCrashGuard = onResetLocalGemmaCrashGuard
         )
     }
 

@@ -72,6 +72,7 @@ import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.HrJargonReport
+import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.ui.theme.AiBadgeColors
 import cz.jobscout.app.domain.dedup.JobDeduplicator
@@ -110,6 +111,8 @@ fun JobsScreen(
     activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
     onParseNaturalLanguageProfile: (suspend (String) -> NaturalLanguageProfilePreview)? = null,
     onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null,
+    localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
+    onResetLocalGemmaCrashGuard: () -> Unit = {},
     onUpdateApplicationStatus: (String, ApplicationStatus) -> Unit = { _, _ -> },
     onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null
 ) {
@@ -185,7 +188,9 @@ fun JobsScreen(
             },
             onFetchFullDescription = onFetchFullDescription,
             activeAiResolution = activeAiResolution,
-            onExplainJobWithAi = onExplainJobWithAi
+            onExplainJobWithAi = onExplainJobWithAi,
+            localAiDiagnostics = localAiDiagnostics,
+            onResetLocalGemmaCrashGuard = onResetLocalGemmaCrashGuard
         )
     }
 

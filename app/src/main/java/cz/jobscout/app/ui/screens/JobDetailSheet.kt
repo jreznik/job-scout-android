@@ -60,6 +60,7 @@ import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.HrJargonReport
+import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.dedup.MergedSource
@@ -86,7 +87,9 @@ fun JobDetailSheet(
     onUpdateApplicationStatus: (ApplicationStatus) -> Unit,
     onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null,
     activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
-    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null
+    onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null,
+    localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
+    onResetLocalGemmaCrashGuard: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -449,7 +452,12 @@ fun JobDetailSheet(
                 // HR jargon translator & AI summary
                 val showChargingPausedNote = !activeAiResolution.ready &&
                     activeAiResolution.statusNoteCz.contains("nabíjení", ignoreCase = true)
-                if (jargon.summaryCz.isNotBlank() || jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty() || jargon.statusNoteCz.isNotBlank() || (activeAiResolution.ready && onExplainJobWithAi != null) || showChargingPausedNote) {
+                val showLocalCrashNote = localAiDiagnostics.breakerTripped && jargon.statusNoteCz.isBlank()
+                val showDebugPanel = jargon.statusNoteCz.isNotBlank() ||
+                    localAiDiagnostics.breakerTripped ||
+                    localAiDiagnostics.lastError.isNotBlank() ||
+                    activeAiResolution.statusNoteCz.contains("pozastaven", ignoreCase = true)
+                if (jargon.summaryCz.isNotBlank() || jargon.translations.isNotEmpty() || jargon.unclearCriteriaNotes.isNotEmpty() || jargon.statusNoteCz.isNotBlank() || (activeAiResolution.ready && onExplainJobWithAi != null) || showChargingPausedNote || showLocalCrashNote) {
                     HorizontalDivider(color = ScoutColors.CardBorder)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -506,11 +514,36 @@ fun JobDetailSheet(
                                 color = ScoutColors.InkMuted
                             )
                         }
-                        if (jargon.statusNoteCz.isNotBlank()) {
+                        val effectiveErrorNote = jargon.statusNoteCz.ifBlank {
+                            if (showLocalCrashNote) localAiDiagnostics.trippedReasonCz else ""
+                        }
+                        if (effectiveErrorNote.isNotBlank()) {
                             Text(
-                                jargon.statusNoteCz,
+                                effectiveErrorNote,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF9A3412)
+                            )
+                        }
+                        if (showDebugPanel) {
+                            LocalAiDebugPanel(
+                                diagnostics = localAiDiagnostics,
+                                onResetAndRetry = {
+                                    onResetLocalGemmaCrashGuard()
+                                    if (onExplainJobWithAi != null && !isExplainingWithAi) {
+                                        isExplainingWithAi = true
+                                        scope.launch {
+                                            try {
+                                                jargon = onExplainJobWithAi(currentJob)
+                                            } catch (t: Throwable) {
+                                                jargon = jargon.copy(
+                                                    statusNoteCz = "AI vysvětlení selhalo: " + (t.message?.take(120) ?: "neznámá chyba")
+                                                )
+                                            } finally {
+                                                isExplainingWithAi = false
+                                            }
+                                        }
+                                    }
+                                }
                             )
                         }
                     }

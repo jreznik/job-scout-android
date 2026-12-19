@@ -26,6 +26,7 @@ import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
 import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.ai.InstalledModelInfo
+import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
 import cz.jobscout.app.domain.background.OemBackgroundGuide
@@ -90,6 +91,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _localGemmaCrashNote = MutableStateFlow(repo.getLocalGemmaCrashNote())
     val localGemmaCrashNote: StateFlow<String?> = _localGemmaCrashNote.asStateFlow()
 
+    private val _localAiDiagnostics = MutableStateFlow(repo.getLocalAiDiagnostics())
+    val localAiDiagnostics: StateFlow<LocalAiDiagnostics> = _localAiDiagnostics.asStateFlow()
+
     private val _maskedCloudApiKeys = MutableStateFlow(repo.getMaskedCloudApiKeys())
     val maskedCloudApiKeys: StateFlow<Map<CloudAiProvider, String>> = _maskedCloudApiKeys.asStateFlow()
 
@@ -106,6 +110,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val filterConfig: StateFlow<FilterConfig> = repo.observeFilterConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FilterConfig.defaults())
+
+    val loadedAppSettings: StateFlow<AppSettings?> = repo.observeAppSettings()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val appSettings: StateFlow<AppSettings> = repo.observeAppSettings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings.defaults())
@@ -271,11 +278,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _installedModel.value = repo.gemmaModelManager.inspectInstalled()
         _activeAiResolution.value = repo.resolveActiveAiEngine(settings)
         _localGemmaCrashNote.value = repo.getLocalGemmaCrashNote()
+        _localAiDiagnostics.value = repo.getLocalAiDiagnostics()
     }
 
     fun resetLocalGemmaCrashGuard() = viewModelScope.launch {
         repo.resetLocalGemmaCrashGuard()
         _localGemmaCrashNote.value = repo.getLocalGemmaCrashNote()
+        _localAiDiagnostics.value = repo.getLocalAiDiagnostics()
         _activeAiResolution.value = repo.resolveActiveAiEngine()
         _statusBanner.value = "Pojistka lokálního modelu byla resetována — Gemma 4 je opět povolena."
     }
@@ -311,8 +320,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun parseNaturalLanguageProfile(prompt: String): NaturalLanguageProfilePreview =
         repo.parseNaturalLanguageProfile(prompt)
 
-    suspend fun explainJobAndHrJargon(job: JobListingEntity): HrJargonReport =
-        repo.explainJobAndHrJargon(job)
+    suspend fun explainJobAndHrJargon(job: JobListingEntity): HrJargonReport {
+        val report = repo.explainJobAndHrJargon(job)
+        _localGemmaCrashNote.value = repo.getLocalGemmaCrashNote()
+        _localAiDiagnostics.value = repo.getLocalAiDiagnostics()
+        _activeAiResolution.value = repo.resolveActiveAiEngine()
+        return report
+    }
 
     fun clearDataUsage() = viewModelScope.launch {
         repo.clearDataUsage()

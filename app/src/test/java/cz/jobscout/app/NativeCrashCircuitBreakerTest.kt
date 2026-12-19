@@ -5,6 +5,7 @@ import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiInferenceRouter
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.InMemoryNativeCrashStore
+import cz.jobscout.app.domain.ai.LiteRtPhase
 import cz.jobscout.app.domain.ai.NativeCrashCircuitBreaker
 import cz.jobscout.app.domain.ai.TextInferenceBackend
 import cz.jobscout.app.domain.ai.cloud.AiCompletionResult
@@ -132,5 +133,86 @@ class NativeCrashCircuitBreakerTest {
             "Claude (claude-sonnet-4-6)",
             AiProvenance.activeEngineLabel(AiEngine.CLAUDE, "claude-sonnet-4-6")
         )
+    }
+
+    @Test
+    fun signatureInvalidatesOnSdkUpgradeOrModelMetadataChange() {
+        val store = InMemoryNativeCrashStore()
+        val v16 = NativeCrashCircuitBreaker(store, "litertlm-0.16.1")
+        val sig16 = v16.modelSignature("gemma-4-E2B-it.litertlm", 2_580_000_000L, 1_700_000_000_000L)
+
+        // Native crash on 0.16.1
+        v16.beginNativeCall(
+            modelKey = sig16,
+            phase = LiteRtPhase.ENGINE_INITIALIZE,
+            backendLabel = "GPU (cache)",
+            modelPath = "/data/user/0/cz.jobscout.app/files/models/gemma-4-E2B-it.litertlm",
+            modelSizeBytes = 2_580_000_000L,
+            modelLastModified = 1_700_000_000_000L
+        )
+        assertTrue(v16.isTripped(sig16))
+
+        // Upgrading LiteRT-LM SDK to 0.21.0 must automatically invalidate stale 0.16.1 crash flag
+        val v21 = NativeCrashCircuitBreaker(store, "litertlm-0.21.0")
+        val sig21 = v21.modelSignature("gemma-4-E2B-it.litertlm", 2_580_000_000L, 1_700_000_000_000L)
+        assertFalse(v21.isTripped(sig21))
+        assertNull(v21.trippedReasonCz(sig21))
+
+        // Crash on 0.21.0, then re-downloading model (different size or mtime) must invalidate
+        v21.beginNativeCall(sig21, phase = LiteRtPhase.ENGINE_INITIALIZE, backendLabel = "GPU (cache)")
+        assertTrue(v21.isTripped(sig21))
+        val sig21RedownloadedSize = v21.modelSignature("gemma-4-E2B-it.litertlm", 2_590_000_000L, 1_700_000_000_000L)
+        assertFalse(v21.isTripped(sig21RedownloadedSize))
+
+        v21.tripManually(sig21RedownloadedSize, phase = LiteRtPhase.SEND_MESSAGE, backendLabel = "CPU (no-cache)")
+        assertTrue(v21.isTripped(sig21RedownloadedSize))
+        val sig21RedownloadedMtime = v21.modelSignature("gemma-4-E2B-it.litertlm", 2_590_000_000L, 1_700_000_099_000L)
+        assertFalse(v21.isTripped(sig21RedownloadedMtime))
+    }
+
+    @Test
+    fun diagnosticTracePersistsAcrossPhasesAndSurvivesSimulatedNativeCrashAndReset() {
+        val store = InMemoryNativeCrashStore()
+        val run1 = NativeCrashCircuitBreaker(store, "litertlm-0.21.0")
+        val sig = run1.modelSignature("gemma-4-E2B-it.litertlm", 2_580_123_456L, 1_734_500_000_000L)
+
+        run1.beginNativeCall(
+            modelKey = sig,
+            phase = LiteRtPhase.ENGINE_CREATE,
+            backendLabel = "GPU (cache)",
+            modelPath = "/data/models/gemma-4-E2B-it.litertlm",
+            modelSizeBytes = 2_580_123_456L,
+            modelLastModified = 1_734_500_000_000L,
+            deviceInfo = "Google Pixel 8 | API 34 | ABI=[arm64-v8a] | RAM=2400/7600 MB"
+        )
+        run1.recordAttempt("Start GPU (cache) [cacheDir=litertlm-0.21.0]")
+        run1.updatePhase(LiteRtPhase.ENGINE_INITIALIZE, "GPU (cache)")
+        // Simulate sudden native SIGSEGV inside Engine.initialize() — endNativeCallSuccess() never runs
+
+        // Next process launch inspects diagnostics
+        val run2 = NativeCrashCircuitBreaker(store, "litertlm-0.21.0")
+        assertTrue(run2.isTripped(sig))
+        val diag = run2.snapshotDiagnostics()
+        assertTrue(diag.breakerTripped)
+        assertEquals("0.21.0", diag.sdkVersion)
+        assertEquals(LiteRtPhase.ENGINE_INITIALIZE.id, diag.trippedPhase)
+        assertEquals("GPU (cache)", diag.trippedBackend)
+        assertTrue(diag.deviceInfo.contains("arm64-v8a"))
+        assertTrue(diag.attemptLog.any { it.contains("Start GPU (cache)") })
+        assertTrue(diag.attemptLog.any { it.contains("NATIVNÍ PÁD") })
+
+        val display = diag.formatForDisplay()
+        assertTrue(display.contains("LiteRT-LM SDK: 0.21.0"))
+        assertTrue(display.contains("engine_initialize"))
+        assertTrue(display.contains("GPU (cache)"))
+        assertTrue(display.contains("Google Pixel 8"))
+
+        // Resetting after a GPU crash clears the breaker AND records CPU-first preference
+        run2.reset(sig)
+        assertFalse(run2.isTripped(sig))
+        assertTrue(run2.preferCpuFirst(sig))
+        val afterReset = run2.snapshotDiagnostics()
+        assertFalse(afterReset.breakerTripped)
+        assertTrue(afterReset.attemptLog.any { it.contains("resetována") })
     }
 }

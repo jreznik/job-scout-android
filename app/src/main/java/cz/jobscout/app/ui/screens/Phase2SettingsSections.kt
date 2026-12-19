@@ -75,6 +75,7 @@ import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.NetworkDataMode
 import cz.jobscout.app.domain.ai.InstalledModelInfo
+import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.domain.ai.OnDeviceJobOrchestrator
@@ -428,6 +429,7 @@ fun GemmaAiAssistantCard(
     onDeleteCloudApiKey: (CloudAiProvider) -> Unit = {},
     onTestCloudConnection: (CloudAiProvider, String?, String?) -> Unit = { _, _, _ -> },
     localGemmaCrashNote: String? = null,
+    localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
     onResetLocalGemmaCrashGuard: () -> Unit = {}
 ) {
     var selectedCloudTab by remember { mutableStateOf(CloudAiProvider.CLAUDE) }
@@ -522,10 +524,19 @@ fun GemmaAiAssistantCard(
                             color = ScoutColors.InkPrimary
                         )
                         OutlinedButton(onClick = onResetLocalGemmaCrashGuard) {
-                            Text("Zkusit lokální model znovu")
+                            Text("Resetovat pojistku a zkusit znovu")
                         }
+                        LocalAiDebugPanel(
+                            diagnostics = localAiDiagnostics,
+                            onResetAndRetry = onResetLocalGemmaCrashGuard
+                        )
                     }
                 }
+            } else {
+                LocalAiDebugPanel(
+                    diagnostics = localAiDiagnostics,
+                    onResetAndRetry = onResetLocalGemmaCrashGuard
+                )
             }
 
             // Active AI engine selector

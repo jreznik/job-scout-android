@@ -23,7 +23,9 @@ import cz.jobscout.app.domain.ai.AiTaskExecutors
 import cz.jobscout.app.domain.ai.CheckBudget
 import cz.jobscout.app.domain.ai.GemmaModelManager
 import cz.jobscout.app.domain.ai.HrJargonReport
+import cz.jobscout.app.domain.ai.AndroidDeviceDiagnosticsProvider
 import cz.jobscout.app.domain.ai.LiteRtLmInferenceEngine
+import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.MlKitAiCoreInferenceEngine
 import cz.jobscout.app.domain.ai.NativeCrashCircuitBreaker
 import cz.jobscout.app.domain.ai.SharedPrefsNativeCrashStore
@@ -115,7 +117,8 @@ class JobScoutRepository(context: Context) {
     private val localGemmaEngine = LiteRtLmInferenceEngine(
         gemmaModelManager = gemmaModelManager,
         cacheDir = File(appContext.cacheDir, "litertlm-cache"),
-        crashBreaker = NativeCrashCircuitBreaker(SharedPrefsNativeCrashStore.create(appContext))
+        crashBreaker = NativeCrashCircuitBreaker(SharedPrefsNativeCrashStore.create(appContext)),
+        deviceDiagnosticsProvider = AndroidDeviceDiagnosticsProvider(appContext)
     )
     private val localAiCoreEngine = MlKitAiCoreInferenceEngine()
 
@@ -680,6 +683,8 @@ class JobScoutRepository(context: Context) {
         aiInferenceRouter.resolveActiveEngine(settings)
 
     fun getLocalGemmaCrashNote(): String? = localGemmaEngine.disabledReasonCz()
+
+    fun getLocalAiDiagnostics(): LocalAiDiagnostics = localGemmaEngine.getDiagnostics()
 
     fun resetLocalGemmaCrashGuard() {
         localGemmaEngine.resetCrashBreaker()

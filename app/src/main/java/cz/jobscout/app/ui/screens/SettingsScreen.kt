@@ -61,6 +61,7 @@ import cz.jobscout.app.domain.ai.AiUsageSummary
 import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
 import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.ai.InstalledModelInfo
+import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
 import cz.jobscout.app.domain.background.OemBackgroundGuide
@@ -97,6 +98,7 @@ fun SettingsScreen(
     onDeleteCloudApiKey: (CloudAiProvider) -> Unit = {},
     onTestCloudConnection: (CloudAiProvider, String?, String?) -> Unit = { _, _, _ -> },
     localGemmaCrashNote: String? = null,
+    localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
     onResetLocalGemmaCrashGuard: () -> Unit = {},
     onApproveParserFix: (String) -> Unit = {},
     onRejectParserFix: (String) -> Unit = {},
@@ -295,6 +297,7 @@ fun SettingsScreen(
                 onDeleteCloudApiKey = onDeleteCloudApiKey,
                 onTestCloudConnection = onTestCloudConnection,
                 localGemmaCrashNote = localGemmaCrashNote,
+                localAiDiagnostics = localAiDiagnostics,
                 onResetLocalGemmaCrashGuard = onResetLocalGemmaCrashGuard
             )
         }

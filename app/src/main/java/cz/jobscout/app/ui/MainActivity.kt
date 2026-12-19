@@ -25,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.screens.AboutDialog
+import cz.jobscout.app.ui.screens.StartupAboutPolicy
 import cz.jobscout.app.ui.screens.FavoritesScreen
 import cz.jobscout.app.ui.screens.JobsScreen
 import cz.jobscout.app.ui.screens.PortalsScreen
@@ -76,6 +78,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val aiUsageSummary by vm.aiUsageSummary.collectAsStateWithLifecycle()
     val activeAiResolution by vm.activeAiResolution.collectAsStateWithLifecycle()
     val localGemmaCrashNote by vm.localGemmaCrashNote.collectAsStateWithLifecycle()
+    val localAiDiagnostics by vm.localAiDiagnostics.collectAsStateWithLifecycle()
     val maskedCloudApiKeys by vm.maskedCloudApiKeys.collectAsStateWithLifecycle()
     val cloudTestingProvider by vm.cloudTestingProvider.collectAsStateWithLifecycle()
     val cloudTestResults by vm.cloudTestResults.collectAsStateWithLifecycle()
@@ -83,7 +86,8 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val installedModel by vm.installedModel.collectAsStateWithLifecycle()
     val modelDownloadProgress by vm.modelDownloadProgress.collectAsStateWithLifecycle()
     val filterConfig by vm.filterConfig.collectAsStateWithLifecycle()
-    val appSettings by vm.appSettings.collectAsStateWithLifecycle()
+    val loadedAppSettings by vm.loadedAppSettings.collectAsStateWithLifecycle()
+    val appSettings = loadedAppSettings ?: cz.jobscout.app.data.model.AppSettings.defaults()
     val isChecking by vm.isChecking.collectAsStateWithLifecycle()
     val banner by vm.statusBanner.collectAsStateWithLifecycle()
     val wifiUrl by vm.wifiServerUrl.collectAsStateWithLifecycle()
@@ -92,7 +96,8 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     var wizard by remember { mutableStateOf<WizardState?>(null) }
     var wizardDismissedThisSession by rememberSaveable { mutableStateOf(false) }
     var manualAboutOpen by rememberSaveable { mutableStateOf(false) }
-    var firstLaunchAboutDismissed by rememberSaveable { mutableStateOf(false) }
+    var startupAboutOpen by rememberSaveable { mutableStateOf(false) }
+    var startupAboutHandled by rememberSaveable { mutableStateOf(false) }
 
     val loadedProfiles = profileState
     val firstRun = loadedProfiles != null && !loadedProfiles.wizardCompleted && loadedProfiles.profiles.isEmpty()
@@ -124,7 +129,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     )
 
     val wizardToShow = wizard ?: if (firstRun && !wizardDismissedThisSession) WizardState.forNew() else null
-    if (loadedProfiles == null && wizard == null) {
+    if ((loadedProfiles == null || loadedAppSettings == null) && wizard == null) {
         Box(modifier = Modifier.fillMaxSize().background(ScoutColors.PaperBg))
         return
     }
@@ -148,14 +153,21 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
         return
     }
 
-    // Auto-show AboutDialog ONLY on the very first launch (never on launch 2+)
-    val showAbout = manualAboutOpen || (!appSettings.hasShownAboutOnFirstLaunch && !firstLaunchAboutDismissed)
+    // Auto-show AboutDialog ONLY on the very first launch after persisted settings load
+    LaunchedEffect(loadedAppSettings) {
+        if (StartupAboutPolicy.shouldAutoShow(loadedAppSettings, startupAboutHandled)) {
+            startupAboutHandled = true
+            startupAboutOpen = true
+            vm.markAboutShown()
+        }
+    }
+    val showAbout = manualAboutOpen || startupAboutOpen
     if (showAbout) {
         AboutDialog(
             versionName = "0.5",
             onDismiss = {
                 manualAboutOpen = false
-                firstLaunchAboutDismissed = true
+                startupAboutOpen = false
                 vm.markAboutShown()
             }
         )
@@ -221,6 +233,8 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     activeAiResolution = activeAiResolution,
                     onParseNaturalLanguageProfile = vm::parseNaturalLanguageProfile,
                     onExplainJobWithAi = vm::explainJobAndHrJargon,
+                    localAiDiagnostics = localAiDiagnostics,
+                    onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard,
                     onUpdateApplicationStatus = vm::updateApplicationStatus,
                     onFetchFullDescription = vm::fetchFullJobDescription
                 )
@@ -233,7 +247,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onUpdateApplicationStatus = vm::updateApplicationStatus,
                     onFetchFullDescription = vm::fetchFullJobDescription,
                     activeAiResolution = activeAiResolution,
-                    onExplainJobWithAi = vm::explainJobAndHrJargon
+                    onExplainJobWithAi = vm::explainJobAndHrJargon,
+                    localAiDiagnostics = localAiDiagnostics,
+                    onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard
                 )
                 2 -> PortalsScreen(
                     portalStates = portals,
@@ -273,6 +289,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onDeleteCloudApiKey = vm::deleteCloudApiKey,
                     onTestCloudConnection = vm::testCloudConnection,
                     localGemmaCrashNote = localGemmaCrashNote,
+                    localAiDiagnostics = localAiDiagnostics,
                     onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard,
                     onApproveParserFix = vm::approveParserFix,
                     onRejectParserFix = vm::rejectParserFix,

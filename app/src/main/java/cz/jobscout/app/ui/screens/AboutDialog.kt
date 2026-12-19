@@ -22,11 +22,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.R
+import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.ui.theme.ScoutColors
 
 object AboutDialogConstants {
     const val DEDICATION_TEXT = "Pro Godrun s pomocí Pennywise a Groku vytvořil Rezza."
     const val LICENSE_TEXT = "Open-source aplikace pod licencí GNU GPLv3 (GPL-3.0-or-later)."
+}
+
+/**
+ * Pure decision helper ensuring the About dialog auto-shows strictly once on first startup
+ * only AFTER persisted AppSettings have loaded (preventing any flash from default state).
+ */
+object StartupAboutPolicy {
+    fun shouldAutoShow(loadedSettings: AppSettings?, alreadyHandledThisSession: Boolean): Boolean {
+        if (loadedSettings == null) return false
+        if (alreadyHandledThisSession) return false
+        return !loadedSettings.hasShownAboutOnFirstLaunch
+    }
 }
 
 @Composable
