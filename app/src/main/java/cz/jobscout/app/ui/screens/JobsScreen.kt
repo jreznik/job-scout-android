@@ -1123,11 +1123,16 @@ private fun JobCard(
                 }
             }
 
+            // Clean, guaranteed gap so the score/Gemma row never touches the action bar.
+            Spacer(Modifier.height(12.dp))
             InterestActionBar(
                 selected = processItem != null || job.isFavorite,
                 selectedLabel = interestSelectedLabel(processItem),
                 onDislike = onHide,
-                onLike = { if (processItem != null) onOpenProcessDetail() else onToggleFavorite() }
+                // Repository decides: INTERESTED-only -> un-like; later stage -> caller opens V procesu.
+                onLike = onToggleFavorite,
+                buttonHeight = 40.dp,
+                cornerRadius = 10.dp
             )
         }
     }

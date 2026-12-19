@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.ui.theme.ScoutColors
 import cz.jobscout.app.domain.process.ProcessItem
@@ -41,9 +42,11 @@ fun InterestActionBar(
     selectedLabel: String,
     onDislike: () -> Unit,
     onLike: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    buttonHeight: Dp = 44.dp,
+    cornerRadius: Dp = 12.dp
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     val padding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -59,7 +62,7 @@ fun InterestActionBar(
                 contentColor = ScoutColors.InkPrimary
             ),
             contentPadding = padding,
-            modifier = Modifier.weight(1f).height(44.dp)
+            modifier = Modifier.weight(1f).heightIn(min = buttonHeight)
         ) {
             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp), tint = ScoutColors.InkPrimary)
             Spacer(Modifier.width(6.dp))
@@ -75,7 +78,7 @@ fun InterestActionBar(
                 ),
                 border = BorderStroke(1.5.dp, ScoutColors.ForestPrimary),
                 contentPadding = padding,
-                modifier = Modifier.weight(1f).height(44.dp)
+                modifier = Modifier.weight(1f).heightIn(min = buttonHeight)
             ) {
                 Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(18.dp), tint = ScoutColors.OnForestPrimary)
                 Spacer(Modifier.width(6.dp))
@@ -91,7 +94,7 @@ fun InterestActionBar(
                     contentColor = ScoutColors.ForestPrimary
                 ),
                 contentPadding = padding,
-                modifier = Modifier.weight(1f).height(44.dp)
+                modifier = Modifier.weight(1f).heightIn(min = buttonHeight)
             ) {
                 Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, modifier = Modifier.size(18.dp), tint = ScoutColors.ForestPrimary)
                 Spacer(Modifier.width(6.dp))
