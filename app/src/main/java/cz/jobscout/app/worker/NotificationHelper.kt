@@ -46,7 +46,7 @@ object NotificationHelper {
         ensureChannels(context)
 
         val title = "Ranní přehled: $unreadCount ${czechJobsWord(unreadCount)}"
-        val text = "Klepněte pro zobrazení nových nabídek odpovídajících vašim filtrům."
+        val text = "Klepni pro zobrazení nových nabídek odpovídajících tvým filtrům."
 
         postNotification(context, CHANNEL_DAILY, ID_DAILY, title, text)
     }

@@ -14,31 +14,31 @@ enum class OemVendor(
     SAMSUNG(
         displayName = "Samsung (One UI)",
         stepsCz = listOf(
-            "Otevřete Nastavení → Aplikace → JobScout → Baterie → zvolte „Neomezeno“.",
-            "V Nastavení → Péče o baterii a zařízení → Baterie → Limity používání na pozadí přidejte JobScout mezi „Nikdy neuspávat“.",
-            "Ponechte zapnutá oznámení pro JobScout."
+            "Otevři Nastavení → Aplikace → JobScout → Baterie → zvol „Neomezeno“.",
+            "V Nastavení → Péče o baterii a zařízení → Baterie → Limity používání na pozadí přidej JobScout mezi „Nikdy neuspávat“.",
+            "Ponech zapnutá oznámení pro JobScout."
         )
     ),
     XIAOMI(
         displayName = "Xiaomi / Redmi / POCO (MIUI / HyperOS)",
         stepsCz = listOf(
-            "Otevřete Nastavení → Aplikace → Spravovat aplikace → JobScout → zapněte „Automatické spuštění“ (Autostart).",
-            "V části „Spořič baterie“ zvolte „Žádná omezení“.",
-            "V přehledu nedávných aplikací můžete JobScout dlouhým podržením zamknout ikonou zámku."
+            "Otevři Nastavení → Aplikace → Spravovat aplikace → JobScout → zapni „Automatické spuštění“ (Autostart).",
+            "V části „Spořič baterie“ zvol „Žádná omezení“.",
+            "V přehledu nedávných aplikací můžeš JobScout dlouhým podržením zamknout ikonou zámku."
         )
     ),
     MOTOROLA(
         displayName = "Motorola",
         stepsCz = listOf(
-            "Otevřete Nastavení → Aplikace → JobScout → Baterie → zvolte „Neomezeno“.",
-            "V Nastavení → Baterie → Adaptivní baterie ověřte, že JobScout není omezený na pozadí."
+            "Otevři Nastavení → Aplikace → JobScout → Baterie → zvol „Neomezeno“.",
+            "V Nastavení → Baterie → Adaptivní baterie ověř, že JobScout není omezený na pozadí."
         )
     ),
     GENERIC(
         displayName = "Android (obecný postup)",
         stepsCz = listOf(
-            "Otevřete Nastavení → Aplikace → JobScout → Baterie → zvolte „Neomezeno“ (nebo „Neoptimalizovat“).",
-            "Ověřte, že jsou povolena oznámení pro aplikaci JobScout."
+            "Otevři Nastavení → Aplikace → JobScout → Baterie → zvol „Neomezeno“ (nebo „Neoptimalizovat“).",
+            "Ověř, že jsou povolena oznámení pro aplikaci JobScout."
         )
     );
 

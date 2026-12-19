@@ -3,9 +3,10 @@ package cz.jobscout.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,10 +22,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -34,10 +40,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.DataUsageEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
@@ -56,19 +64,23 @@ import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.GemmaModelVariant
+import cz.jobscout.app.data.model.NetworkDataMode
 import cz.jobscout.app.data.model.NotificationMode
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiUsageSummary
-import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
-import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.ai.InstalledModelInfo
 import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.ModelDownloadProgress
+import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
+import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.background.BackgroundHealthStatus
 import cz.jobscout.app.domain.background.OemBackgroundGuide
 import cz.jobscout.app.domain.background.OemVendor
 import cz.jobscout.app.ui.theme.ScoutColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -111,189 +123,286 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var copiedNotice by remember { mutableStateOf(false) }
+    var advancedExpanded by remember { mutableStateOf(false) }
+    var oemStepsExpanded by remember { mutableStateOf(false) }
+    var capInput by remember(appSettings.monthlyMobileCapMb) {
+        mutableStateOf(if (appSettings.monthlyMobileCapMb > 0) appSettings.monthlyMobileCapMb.toString() else "")
+    }
+
+    val effectiveBgHealth = backgroundHealth ?: BackgroundHealthStatus(
+        vendor = OemVendor.detect(),
+        batteryUnrestricted = OemBackgroundGuide.isIgnoringBatteryOptimizations(context),
+        workManagerScheduled = false,
+        lastBackgroundRunAt = appSettings.lastBackgroundCheckAt,
+        lastBackgroundRunStatus = appSettings.lastBackgroundCheckStatus
+    )
+    val lastRunFormatted = remember(effectiveBgHealth.lastBackgroundRunAt) {
+        if (effectiveBgHealth.lastBackgroundRunAt <= 0L) "Zatím neproběhlo"
+        else SimpleDateFormat("dd.MM. HH:mm", Locale.getDefault()).format(Date(effectiveBgHealth.lastBackgroundRunAt))
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(ScoutColors.PaperBg),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column {
-                Text("Nastavení", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "Kontroly na pozadí, data, notifikace, AI asistent a zdraví zdrojů.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+            Text("Nastavení", style = MaterialTheme.typography.headlineMedium)
         }
 
-        // 1. NOTIFICATIONS & BACKGROUND CHECK SCHEDULE
+        // 1. UPOZORNĚNÍ
         item {
-            SettingsCard(
-                title = "Upozornění a frekvence kontrol",
-                subtitle = "Výchozí: denní souhrn v 8:00, kontrola každé 4 hodiny na Wi-Fi i mobilních datech."
-            ) {
-                Text("Režim notifikací", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NotificationMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = appSettings.notificationMode == mode,
-                            onClick = { onUpdateSettings { it.copy(notificationMode = mode) } },
-                            label = { Text(mode.labelCz) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ScoutColors.ForestLight,
-                                selectedLabelColor = ScoutColors.ForestDark
-                            )
+            SettingsSectionHeader("Upozornění")
+            Spacer(Modifier.height(6.dp))
+            SettingsGroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onRequestNotificationPermission,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (notificationsAllowed) ScoutColors.ForestPrimary else Color(0xFFB3261E)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (notificationsAllowed) ScoutColors.ForestLight else Color.Transparent
                         )
-                    }
-                }
-                Text(
-                    text = appSettings.notificationMode.descriptionCz,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-
-                if (appSettings.notificationMode == NotificationMode.DAILY_SUMMARY) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("Čas denního souhrnu", style = MaterialTheme.typography.titleMedium)
-                            Text("Kdy přijde ranní/denní přehled", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(
-                                onClick = {
-                                    onUpdateSettings { s ->
-                                        val h = (s.dailySummaryHour + 23) % 24
-                                        s.copy(dailySummaryHour = h)
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(8.dp)
-                            ) { Text("−") }
-                            Text(
-                                text = appSettings.formattedSummaryTime(),
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    onUpdateSettings { s ->
-                                        val h = (s.dailySummaryHour + 1) % 24
-                                        s.copy(dailySummaryHour = h)
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(8.dp)
-                            ) { Text("+") }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onRequestNotificationPermission,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (notificationsAllowed) ScoutColors.ForestPrimary else Color(0xFFB3261E)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (notificationsAllowed) ScoutColors.ForestLight else Color.Transparent
-                    )
-                ) {
-                    Icon(
-                        Icons.Outlined.NotificationsActive,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (notificationsAllowed) "Notifikace povoleny ✓" else "Povolit notifikace v Androidu",
-                        color = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E),
-                        fontWeight = if (notificationsAllowed) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                }
-                if (notificationsAllowed) {
-                    Text("Klepnutím upravíš kanály notifikací v Androidu.", style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
-                } else {
-                    Text("Bez povolení ti nepřijdou upozornění na nové nabídky.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB3261E))
-                }
-
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                Spacer(Modifier.height(12.dp))
-
-                Text("Jak často kontrolovat portály", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppSettings.ALLOWED_INTERVALS.forEach { hours ->
-                        val label = if (hours == 24) "1× denně" else "Každé $hours h"
-                        FilterChip(
-                            selected = appSettings.checkIntervalHours == hours,
-                            onClick = { onUpdateSettings { it.copy(checkIntervalHours = hours) } },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ScoutColors.ForestLight,
-                                selectedLabelColor = ScoutColors.ForestDark
-                            )
+                        Icon(
+                            Icons.Outlined.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (notificationsAllowed) "Notifikace povoleny ✓" else "Povolit notifikace v Androidu",
+                            color = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E),
+                            fontWeight = if (notificationsAllowed) FontWeight.SemiBold else FontWeight.Normal
                         )
                     }
-                }
+                    if (!notificationsAllowed) {
+                        Text(
+                            "Bez povolení ti nepřijdou upozornění na nové nabídky.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFB3261E)
+                        )
+                    }
 
-                Spacer(Modifier.height(10.dp))
-                SettingsToggleRow(
-                    title = "Kontrolovat jen na Wi-Fi",
-                    subtitle = if (appSettings.wifiOnly) "Aktuálně: pouze Wi-Fi" else "Aktuálně: Wi-Fi i mobilní data (výchozí)",
-                    checked = appSettings.wifiOnly,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(wifiOnly = v) } }
-                )
+                    HorizontalDivider(color = ScoutColors.CardBorder)
+
+                    Text("Režim notifikací", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        NotificationMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = appSettings.notificationMode == mode,
+                                onClick = { onUpdateSettings { it.copy(notificationMode = mode) } },
+                                label = { Text(mode.labelCz) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ScoutColors.ForestLight,
+                                    selectedLabelColor = ScoutColors.ForestDark
+                                )
+                            )
+                        }
+                    }
+                    Text(
+                        text = appSettings.notificationMode.descriptionCz,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoutColors.InkMuted
+                    )
+
+                    if (appSettings.notificationMode == NotificationMode.DAILY_SUMMARY) {
+                        HorizontalDivider(color = ScoutColors.CardBorder)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Čas denního souhrnu", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Kdy přijde denní přehled", style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onUpdateSettings { s ->
+                                            val h = (s.dailySummaryHour + 23) % 24
+                                            s.copy(dailySummaryHour = h)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) { Text("−") }
+                                Text(
+                                    text = appSettings.formattedSummaryTime(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        onUpdateSettings { s ->
+                                            val h = (s.dailySummaryHour + 1) % 24
+                                            s.copy(dailySummaryHour = h)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) { Text("+") }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // 2. OEM BACKGROUND RELIABILITY GUIDE
+        // 2. KONTROLY A BĚH NA POZADÍ
         item {
-            val effectiveBgHealth = backgroundHealth ?: BackgroundHealthStatus(
-                vendor = OemVendor.detect(),
-                batteryUnrestricted = OemBackgroundGuide.isIgnoringBatteryOptimizations(context),
-                workManagerScheduled = false,
-                lastBackgroundRunAt = appSettings.lastBackgroundCheckAt,
-                lastBackgroundRunStatus = appSettings.lastBackgroundCheckStatus
-            )
-            OemBackgroundGuideCard(health = effectiveBgHealth, onRequestBatteryExemption = onRequestBatteryExemption)
+            SettingsSectionHeader("Kontroly a běh na pozadí")
+            Spacer(Modifier.height(6.dp))
+            SettingsGroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Frekvence kontrol", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AppSettings.ALLOWED_INTERVALS.forEach { hours ->
+                                val label = if (hours == 24) "1× denně" else "Každé $hours h"
+                                FilterChip(
+                                    selected = appSettings.checkIntervalHours == hours,
+                                    onClick = { onUpdateSettings { it.copy(checkIntervalHours = hours) } },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ScoutColors.ForestLight,
+                                        selectedLabelColor = ScoutColors.ForestDark
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = ScoutColors.CardBorder)
+
+                    SettingsToggleRow(
+                        title = "Kontrolovat jen na Wi-Fi",
+                        subtitle = if (appSettings.wifiOnly) "Stahuje jen na Wi-Fi" else "Stahuje na Wi-Fi i mobilních datech",
+                        checked = appSettings.wifiOnly,
+                        onCheckedChange = { v ->
+                            onUpdateSettings {
+                                it.copy(
+                                    wifiOnly = v,
+                                    networkDataMode = if (v) NetworkDataMode.WIFI_ONLY
+                                    else if (it.networkDataMode == NetworkDataMode.WIFI_ONLY) NetworkDataMode.HYBRID
+                                    else it.networkDataMode
+                                )
+                            }
+                        }
+                    )
+
+                    OutlinedTextField(
+                        value = capInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }
+                            capInput = digits
+                            val mb = digits.toIntOrNull() ?: 0
+                            onUpdateSettings { it.copy(monthlyMobileCapMb = mb.coerceIn(0, 100_000)) }
+                        },
+                        label = { Text("Limit mobilních dat za měsíc") },
+                        supportingText = { Text("Prázdné = bez limitu") },
+                        suffix = { Text("MB") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    HorizontalDivider(color = ScoutColors.CardBorder)
+
+                    // Simplified background health & battery exemption
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (effectiveBgHealth.isHealthy) "Kontroly běží spolehlivě" else "Android kontroly omezuje",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (effectiveBgHealth.isHealthy) ScoutColors.ForestPrimary else Color(0xFFB3261E)
+                        )
+                        Text(
+                            text = "Poslední kontrola na pozadí: $lastRunFormatted",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (effectiveBgHealth.batteryUnrestricted) {
+                                OutlinedButton(
+                                    onClick = {
+                                        Toast.makeText(context, "Výjimka baterie je už aktivní.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = ScoutColors.ForestLight)
+                                ) {
+                                    Text("Výjimka baterie aktivní ✓", color = ScoutColors.ForestDark, fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                Button(
+                                    onClick = onRequestBatteryExemption,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
+                                ) {
+                                    Text("Povolit výjimku baterie")
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    runCatching { context.startActivity(OemBackgroundGuide.appDetailsIntent(context)) }
+                                }
+                            ) {
+                                Text("Nastavení aplikace", color = ScoutColors.ForestPrimary)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { oemStepsExpanded = !oemStepsExpanded }
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Postup pro ${effectiveBgHealth.vendor.displayName}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ScoutColors.ForestPrimary
+                            )
+                            Icon(
+                                imageVector = if (oemStepsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                                tint = ScoutColors.ForestPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        if (oemStepsExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                effectiveBgHealth.vendor.stepsCz.forEachIndexed { idx, step ->
+                                    Text("${idx + 1}. $step", style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        // 3. NETWORK MODE & MONTHLY MOBILE DATA CAP
+        // 3. AI ASISTENT
         item {
-            NetworkAndDataSavingCard(
-                appSettings = appSettings,
-                onUpdateSettings = onUpdateSettings
-            )
-        }
-
-        // 4. DATA USAGE TELEMETRY
-        item {
-            DataUsageTelemetryCard(
-                entries = dataUsageEntries,
-                onClearStats = onClearDataUsage
-            )
-        }
-
-        // 5. AI ASSISTANT (GEMMA) & HONEST PROVENANCE SUMMARY
-        item {
+            SettingsSectionHeader("AI asistent")
+            Spacer(Modifier.height(6.dp))
             GemmaAiAssistantCard(
-                aiCoreStatus = aiCoreStatus,
                 installedModel = installedModel,
                 downloadProgress = modelDownloadProgress,
                 appSettings = appSettings,
@@ -311,89 +420,192 @@ fun SettingsScreen(
                 onDeleteCloudApiKey = onDeleteCloudApiKey,
                 onTestCloudConnection = onTestCloudConnection,
                 localGemmaCrashNote = localGemmaCrashNote,
-                localAiDiagnostics = localAiDiagnostics,
                 onResetLocalGemmaCrashGuard = onResetLocalGemmaCrashGuard
             )
         }
 
-        // 6. SELF-HEALING PARSER REVIEW
+        // 4. POČÍTAČ
         item {
-            PendingParserFixesCard(
-                fixes = pendingParserFixes,
-                onApprove = onApproveParserFix,
-                onReject = onRejectParserFix
-            )
-        }
+            SettingsSectionHeader("Počítač")
+            Spacer(Modifier.height(6.dp))
+            SettingsGroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsToggleRow(
+                        title = "Sdílet na Windows (Wi-Fi)",
+                        subtitle = "Otevři nabídky v prohlížeči na počítači ve stejné Wi-Fi.",
+                        checked = appSettings.wifiServerEnabled,
+                        onCheckedChange = onToggleWifiServer
+                    )
 
-        // 7. SOURCE HEALTH & COOLDOWNS
-        item {
-            SourceHealthSettingsCard(
-                cooldownOption = appSettings.sourceCooldownOption,
-                onSelectCooldown = { opt -> onUpdateSettings { it.copy(sourceCooldownOption = opt) } },
-                sourceHealth = sourceHealth,
-                onRetrySource = onRetrySource,
-                onDisableSource = onDisableSource
-            )
-        }
-
-        // 8. WINDOWS WI-FI SHARING
-        item {
-            SettingsCard(
-                title = "Sdílet na Windows (Wi-Fi)",
-                subtitle = "Prohlížejte si nabídky pohodlně na velké obrazovce počítače na stejné domácí Wi-Fi — bez hostingu a bez instalace."
-            ) {
-                SettingsToggleRow(
-                    title = "Zapnout lokální web na Wi-Fi",
-                    subtitle = "Po zapnutí otevřete adresu níže v Chrome nebo Edge na Windows",
-                    checked = appSettings.wifiServerEnabled,
-                    onCheckedChange = onToggleWifiServer
-                )
-
-                if (!wifiServerUrl.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ScoutColors.ForestLight,
-                        border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    if (!wifiServerUrl.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ScoutColors.ForestLight,
+                            border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Outlined.Wifi, contentDescription = null, tint = ScoutColors.ForestDark)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Adresa pro Windows:", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestDark)
-                                Text(wifiServerUrl, style = MaterialTheme.typography.titleMedium, color = ScoutColors.ForestDark)
-                            }
-                            IconButton(onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("Hledač práce Wi-Fi", wifiServerUrl))
-                                copiedNotice = true
-                            }) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Kopírovat", tint = ScoutColors.ForestDark)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.Wifi, contentDescription = null, tint = ScoutColors.ForestDark)
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Adresa pro prohlížeč:", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestDark)
+                                    Text(wifiServerUrl, style = MaterialTheme.typography.titleMedium, color = ScoutColors.ForestDark)
+                                }
+                                IconButton(onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("JobScout Wi-Fi", wifiServerUrl))
+                                    copiedNotice = true
+                                }) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Kopírovat", tint = ScoutColors.ForestDark)
+                                }
                             }
                         }
-                    }
-                    if (copiedNotice) {
-                        Text("Adresa zkopírována do schránky.", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestPrimary)
+                        if (copiedNotice) {
+                            Text("Adresa zkopírována do schránky.", style = MaterialTheme.typography.labelMedium, color = ScoutColors.ForestPrimary)
+                        }
                     }
                 }
             }
         }
 
-        // 9. ABOUT
+        // 5. POKROČILÉ (výchozí sbalené)
         item {
+            SettingsSectionHeader("Pokročilé")
+            Spacer(Modifier.height(6.dp))
+            SettingsGroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { advancedExpanded = !advancedExpanded }
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Spotřeba dat, zdroje a diagnostika", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            val badgeText = buildString {
+                                append("Statistiky, stav portálů, limity a ladění AI")
+                                if (pendingParserFixes.isNotEmpty()) {
+                                    append(" · ${pendingParserFixes.size} k potvrzení")
+                                }
+                            }
+                            Text(badgeText, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
+                        }
+                        Icon(
+                            imageVector = if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = if (advancedExpanded) "Sbalit pokročilé" else "Rozbalit pokročilé",
+                            tint = ScoutColors.InkMuted
+                        )
+                    }
+
+                    if (advancedExpanded) {
+                        HorizontalDivider(color = ScoutColors.CardBorder)
+
+                        // 5a. Spotřeba dat
+                        DataUsageSectionContent(
+                            entries = dataUsageEntries,
+                            onClearStats = onClearDataUsage
+                        )
+
+                        HorizontalDivider(color = ScoutColors.CardBorder)
+
+                        // 5b. Stav zdrojů a doba pozastavení
+                        SourceHealthSectionContent(
+                            cooldownOption = appSettings.sourceCooldownOption,
+                            onSelectCooldown = { opt -> onUpdateSettings { it.copy(sourceCooldownOption = opt) } },
+                            sourceHealth = sourceHealth,
+                            onRetrySource = onRetrySource,
+                            onDisableSource = onDisableSource
+                        )
+
+                        HorizontalDivider(color = ScoutColors.CardBorder)
+
+                        // 5c. Opravy načítání portálů
+                        PendingParserFixesSectionContent(
+                            fixes = pendingParserFixes,
+                            onApprove = onApproveParserFix,
+                            onReject = onRejectParserFix
+                        )
+
+                        HorizontalDivider(color = ScoutColors.CardBorder)
+
+                        // 5d. Limit AI dotazů na jednu kontrolu
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Limit AI dotazů na jednu kontrolu", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AppSettings.ALLOWED_AI_CALL_BUDGETS.forEach { budget ->
+                                    FilterChip(
+                                        selected = appSettings.aiMaxCallsPerCheck == budget,
+                                        onClick = { onUpdateSettings { it.copy(aiMaxCallsPerCheck = budget) } },
+                                        label = { Text("$budget dotazů") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ScoutColors.ForestLight,
+                                            selectedLabelColor = ScoutColors.ForestDark
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = ScoutColors.CardBorder)
+
+                        // 5e. Technický stav AI & diagnostika
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Technický stav a diagnostika", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Plánované kontroly: " + if (effectiveBgHealth.workManagerScheduled) "zapnuto" else "vypnuto",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ScoutColors.InkMuted
+                            )
+                            Text(
+                                "Nativní AICore (ML Kit): " + aiCoreStatus.labelCz,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ScoutColors.InkMuted
+                            )
+                            Text(
+                                "Runtime: " + if (installedModel.variant != GemmaModelVariant.NONE) "LiteRT-LM (připraven k běhu)" else installedModel.backendLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ScoutColors.InkMuted
+                            )
+                            LocalAiDebugPanel(
+                                diagnostics = localAiDiagnostics,
+                                onResetAndRetry = onResetLocalGemmaCrashGuard
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. O APLIKACI
+        item {
+            SettingsSectionHeader("O aplikaci")
+            Spacer(Modifier.height(6.dp))
             AboutSettingsEntryCard(onOpenAbout = onOpenAbout)
         }
     }
 }
 
 @Composable
-private fun SettingsCard(
-    title: String,
-    subtitle: String,
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = ScoutColors.ForestDark,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+    )
+}
+
+@Composable
+private fun SettingsGroupCard(
     content: @Composable () -> Unit
 ) {
     Card(
@@ -403,10 +615,6 @@ private fun SettingsCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(12.dp))
             content()
         }
     }
@@ -422,12 +630,12 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
         }
         Switch(
             checked = checked,

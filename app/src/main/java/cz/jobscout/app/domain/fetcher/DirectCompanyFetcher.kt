@@ -76,7 +76,7 @@ class DirectCompanyFetcher(
                 companyId = company.id,
                 companyName = company.name,
                 fetchedCount = 0,
-                skippedReason = "Vyžaduje JS vykreslení — otevřete v prohlížeči aplikace"
+                skippedReason = "Vyžaduje JS vykreslení — otevři v prohlížeči aplikace"
             )
         }
 

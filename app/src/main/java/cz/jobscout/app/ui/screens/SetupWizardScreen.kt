@@ -196,7 +196,7 @@ fun SetupWizardScreen(
                                     Text("✦ Popiš hledání vlastními slovy (AI / pravidla)", color = ScoutColors.ForestPrimary)
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                EditorLabel("Nebo vyberte šablonu", "Šablona je jen volitelný začátek — vše lze dále libovolně upravit.")
+                                EditorLabel("Nebo vyber šablonu", "Šablona je jen volitelný začátek — vše lze dále libovolně upravit.")
                                 FilterPreset.entries.forEach { p ->
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,

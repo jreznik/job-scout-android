@@ -193,7 +193,7 @@ fun LocalityEditor(config: FilterConfig, onChange: ((FilterConfig) -> FilterConf
         )
         if (!config.locationFilterEnabled) return@Column
 
-        EditorLabel("Kraje", "Vyberte libovolnou kombinaci krajů.")
+        EditorLabel("Kraje", "Vyber libovolnou kombinaci krajů.")
         MultiSelectChips(
             options = CzechRegion.entries.toList(),
             selected = { it.id in config.selectedRegions },
@@ -239,7 +239,7 @@ fun RadiusEditor(config: FilterConfig, onChange: ((FilterConfig) -> FilterConfig
     Column {
         EditorSwitchRow(
             title = "Okruh kolem bydliště",
-            subtitle = "Filtrovat podle vzdálenosti od vašeho bydliště (km).",
+            subtitle = "Filtrovat podle vzdálenosti od tvého bydliště (km).",
             checked = config.radiusEnabled,
             onCheckedChange = { v -> onChange { it.copy(radiusEnabled = v) } }
         )
@@ -275,7 +275,7 @@ fun RadiusEditor(config: FilterConfig, onChange: ((FilterConfig) -> FilterConfig
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Nebo klepněte do mapy / přetáhněte špendlík.",
+            "Nebo klepni do mapy / přetáhni špendlík.",
             style = MaterialTheme.typography.bodyMedium, color = ScoutColors.InkMuted
         )
         Spacer(Modifier.height(6.dp))

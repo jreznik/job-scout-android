@@ -1,5 +1,7 @@
 package cz.jobscout.app
 
+import cz.jobscout.app.data.JobScoutRepository
+import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.domain.ai.InMemoryNativeCrashStore
 import cz.jobscout.app.domain.ai.LiteRtBackendKind
@@ -186,5 +188,41 @@ class GemmaInitAndPromoFilterTest {
         assertTrue(PortalHtmlParser.isNonJobPromoOrBoilerplate("Nechte si zasílat novinky podle vašich kritérií:", "https://www.prace.cz/nabidky/"))
         assertTrue(PortalHtmlParser.isNonJobPromoOrBoilerplate("Vytvořit hlídacího psa", "https://www.jobs.cz/prace/"))
         assertFalse(PortalHtmlParser.isNonJobPromoOrBoilerplate("Konzultant kybernetické bezpečnosti", "https://www.prace.cz/nabidka/12345/"))
+    }
+
+    @Test
+    fun repositoryFilterRemovesStalePersistedPraceCzPromoRowWhileKeepingRealJobs() {
+        val stalePromo = JobListingEntity(
+            id = "stale-prace-promo-1",
+            portalId = PortalId.PRACE_CZ.id,
+            title = "Nechte si zasílat novinky podle vašich kritérií:",
+            company = "",
+            location = "",
+            salaryText = "",
+            salaryMin = null,
+            salaryMax = null,
+            url = "https://www.prace.cz/nabidky/jihomoravsky-kraj/",
+            snippet = "Dostávejte nové nabídky e-mailem",
+            hasHomeOffice = false,
+            matchesFilters = true,
+            filterReasons = "",
+            isFavorite = false,
+            isHidden = false,
+            isRead = false,
+            userNote = "",
+            fetchedAt = 1_700_000_000_000L
+        )
+        val realJob = stalePromo.copy(
+            id = "real-prace-job-1",
+            title = "Security Engineer (CRA / Linux)",
+            company = "Red Hat Czech",
+            location = "Brno",
+            url = "https://www.prace.cz/nabidka/2000999888/",
+            snippet = "Kybernetická bezpečnost a otevřené technologie"
+        )
+
+        val cleaned = JobScoutRepository.filterOutNonJobPromo(listOf(stalePromo, realJob))
+        assertEquals(1, cleaned.size)
+        assertEquals("real-prace-job-1", cleaned.first().id)
     }
 }

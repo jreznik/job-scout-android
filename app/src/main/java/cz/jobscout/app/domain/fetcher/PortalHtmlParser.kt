@@ -830,7 +830,7 @@ object PortalHtmlParser {
         "/cookies"
     )
 
-    internal fun isNonJobPromoOrBoilerplate(title: String, url: String): Boolean {
+    fun isNonJobPromoOrBoilerplate(title: String, url: String, description: String = ""): Boolean {
         val normTitle = Normalizer.normalize(title.lowercase(), Normalizer.Form.NFD)
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
             .replace(Regex("\\s+"), " ")
@@ -841,6 +841,15 @@ object PortalHtmlParser {
         val normUrlPath = url.lowercase().substringBefore("?").substringBefore("#")
         if (NON_JOB_URL_SEGMENTS.any { normUrlPath.contains(it) }) {
             return true
+        }
+        if (description.isNotBlank() && normTitle.length < 40) {
+            val normDesc = Normalizer.normalize(description.lowercase(), Normalizer.Form.NFD)
+                .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (NON_JOB_TITLE_PATTERNS.any { normDesc.contains(it) }) {
+                return true
+            }
         }
         return false
     }

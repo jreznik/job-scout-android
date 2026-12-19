@@ -133,7 +133,7 @@ fun SavedSearchesBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Uložená hledání", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Vyberte aktivní hledání, upravte jeho filtry nebo přidejte nové.",
+                        "Vyber aktivní hledání, uprav jeho filtry nebo přidej nové.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ScoutColors.InkMuted
                     )
@@ -150,7 +150,7 @@ fun SavedSearchesBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "Zatím nemáte žádné uložené hledání.",
+                        "Zatím nemáš žádné uložené hledání.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ScoutColors.InkMuted,
                         modifier = Modifier.padding(16.dp)
@@ -528,7 +528,7 @@ fun SavedSearchEditorDialog(
                     item {
                         EditorSectionCard(
                             title = "Lokalita a home office",
-                            subtitle = "Kde má práce být, do jaké vzdálenosti a jak moc chcete pracovat z domova."
+                            subtitle = "Kde má práce být, do jaké vzdálenosti a jak moc chceš pracovat z domova."
                         ) {
                             LocalityEditor(draftConfig, updateDraftConfig)
                             HorizontalDivider(color = ScoutColors.CardBorder)
@@ -671,7 +671,7 @@ fun SavedSearchEditorDialog(
                         val portalStateById = remember(portals) { portals.associateBy { it.portalId } }
                         EditorSectionCard(
                             title = "Zapnuté pracovní portály",
-                            subtitle = "Vyberte, ze kterých českých portálů se mají nabídky stahovat."
+                            subtitle = "Vyber, ze kterých českých portálů se mají nabídky stahovat."
                         ) {
                             PortalId.entries.forEachIndexed { idx, portal ->
                                 val enabled = portalStateById[portal.id]?.enabled ?: portal.defaultEnabled

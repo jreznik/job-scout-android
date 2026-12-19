@@ -119,20 +119,21 @@ fun FavoritesScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Oblíbené nabídky", style = MaterialTheme.typography.headlineMedium)
+                Text("Oblíbené", style = MaterialTheme.typography.headlineMedium)
                 Text(
                     text = if (query.isNotBlank()) {
-                        "Nalezeno ${filtered.size} z ${favorites.size} uložených nabídek"
+                        "Nalezeno ${filtered.size} z ${favorites.size}"
                     } else {
-                        "${favorites.size} uložených nabídek s poznámkami"
+                        formatSavedCount(favorites.size)
                     },
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ScoutColors.InkMuted
                 )
                 if (favorites.size > 1) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Hledat v oblíbených...") },
+                        placeholder = { Text("Hledat v oblíbených…") },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -168,12 +169,13 @@ fun FavoritesScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            if (favorites.isEmpty()) "Zatím tu nemáte žádné oblíbené nabídky" else "Žádná oblíbená nabídka neodpovídá hledání",
+                            if (favorites.isEmpty()) "Zatím tu nemáš žádné oblíbené" else "Žádná oblíbená neodpovídá hledání",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            "Klepněte na srdíčko u libovolné nabídky — uloží se sem i s prostorem pro vaši poznámku a stav přihlášky.",
-                            style = MaterialTheme.typography.bodyMedium
+                            "Klepni na srdíčko u nabídky — uloží se sem i s poznámkou a stavem přihlášky.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ScoutColors.InkMuted
                         )
                     }
                 }
@@ -204,7 +206,8 @@ fun FavoritesScreen(
                                         job.location.ifBlank { null },
                                         portalName
                                     ).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ScoutColors.InkMuted
                                 )
                             }
                             IconButton(onClick = { onToggleFavorite(job.id) }) {
@@ -223,7 +226,8 @@ fun FavoritesScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (appStatus != ApplicationStatus.NEW) {
-                                    BenefitBadge(appStatus.labelCz, Color(0xFFEEF2FF), Color(0xFF3730A3), Color(0xFFC7D2FE))
+                                    val colors = applicationStatusBadgeColors(appStatus)
+                                    BenefitBadge(appStatus.labelCz, colors.first, colors.second, colors.third)
                                 }
                                 if (job.hasHomeOffice) {
                                     BenefitBadge("Home office", ScoutColors.ForestLight, ScoutColors.ForestDark, Color(0xFFC7E6D8))
@@ -239,7 +243,7 @@ fun FavoritesScreen(
                             value = noteDraft,
                             onValueChange = { noteDraft = it },
                             label = { Text("Vlastní poznámka") },
-                            placeholder = { Text("Např. posláno CV v pondělí, příjemný popis...") },
+                            placeholder = { Text("Např. posláno CV v pondělí, příjemný popis…") },
                             minLines = 2,
                             maxLines = 4,
                             shape = RoundedCornerShape(10.dp),
@@ -264,4 +268,10 @@ fun FavoritesScreen(
             }
         }
     }
+}
+
+private fun formatSavedCount(count: Int): String = when {
+    count == 1 -> "1 uložená"
+    count in 2..4 -> "$count uložené"
+    else -> "$count uložených"
 }

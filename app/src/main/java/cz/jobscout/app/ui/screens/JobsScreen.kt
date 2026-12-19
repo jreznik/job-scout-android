@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,6 +45,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -67,24 +66,24 @@ import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
+import cz.jobscout.app.data.model.ApplicationStatus
 import cz.jobscout.app.data.model.FilterConfig
-import cz.jobscout.app.data.model.SearchProfile
-import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.data.model.ProfileState
+import cz.jobscout.app.data.model.SearchProfile
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.HrJargonReport
 import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
-import cz.jobscout.app.ui.theme.AiBadgeColors
 import cz.jobscout.app.domain.dedup.JobDeduplicator
-import cz.jobscout.app.data.model.ProfileState
-import cz.jobscout.app.data.model.ApplicationStatus
 import cz.jobscout.app.domain.filter.JobSearchEngine
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.ui.ExternalBrowserHelper
 import cz.jobscout.app.ui.PortalWebViewActivity
+import cz.jobscout.app.ui.theme.AiBadgeColors
 import cz.jobscout.app.ui.theme.ScoutColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -154,7 +153,6 @@ fun JobsScreen(
     var onlyFreshToday by remember { mutableStateOf(false) }
     var detailJobId by remember { mutableStateOf<String?>(null) }
     var showSearchesSheet by remember { mutableStateOf(false) }
-    // null = closed; Pair(true, profile) = editing existing; Pair(true, null) = creating new
     var editorOpen by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<SearchProfile?>(null) }
 
@@ -253,14 +251,16 @@ fun JobsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Nabídky práce", style = MaterialTheme.typography.headlineMedium)
-                    val countText = if (query.isNotBlank() || onlyHomeOffice || onlyFreshToday) {
-                        "Nalezeno ${filtered.size} z ${jobs.size} nabídek"
+                    val isFiltered = query.isNotBlank() || onlyHomeOffice || onlyFreshToday
+                    val countText = if (isFiltered) {
+                        "Nalezeno ${filtered.size} z ${jobs.size}"
                     } else {
-                        "${filtered.size} vyhovujících nabídek"
+                        formatJobsCountHeader(filtered.size, freshTodayCount)
                     }
                     Text(
                         text = countText,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ScoutColors.InkMuted
                     )
                 }
                 Button(
@@ -276,7 +276,7 @@ fun JobsScreen(
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Kontroluji...")
+                        Text("Kontroluji…")
                     } else {
                         Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -416,7 +416,7 @@ fun JobsScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Hledat v inzerátech (pozice, firma, popis, mzda)...") },
+                    placeholder = { Text("Hledat pozici, firmu…") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -487,8 +487,9 @@ fun JobsScreen(
                     ) {
                         Text("Zatím žádné odpovídající nabídky", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Přihlaste se v záložce Portály na své účty (např. Jobs.cz a Prace.cz) a klepněte nahoře na Zkontrolovat. Filtry si můžete kdykoli upravit v Nastavení.",
-                            style = MaterialTheme.typography.bodyMedium
+                            "Přihlas se v záložce Portály na své účty (např. Jobs.cz a Prace.cz) a klepni nahoře na Zkontrolovat. Filtry si můžeš kdykoli upravit přes tlačítko Upravit.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ScoutColors.InkMuted
                         )
                     }
                 }
@@ -502,11 +503,28 @@ fun JobsScreen(
                         detailJobId = job.id
                     },
                     onToggleFavorite = { onToggleFavorite(job.id) },
-                    onHide = { onHideJob(job.id) },
-                    onBlacklist = { if (job.company.isNotBlank()) onBlacklistCompany(job.company) }
+                    onHide = { onHideJob(job.id) }
                 )
             }
         }
+    }
+}
+
+private fun formatJobsCountHeader(total: Int, freshToday: Int): String {
+    val totalLabel = when {
+        total == 1 -> "1 nabídka"
+        total in 2..4 -> "$total nabídky"
+        else -> "$total nabídek"
+    }
+    return if (freshToday > 0) {
+        val freshLabel = when {
+            freshToday == 1 -> "1 nová dnes"
+            freshToday in 2..4 -> "$freshToday nové dnes"
+            else -> "$freshToday nových dnes"
+        }
+        "$totalLabel · $freshLabel"
+    } else {
+        totalLabel
     }
 }
 
@@ -516,24 +534,39 @@ private fun JobCard(
     job: JobListingEntity,
     onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onHide: () -> Unit,
-    onBlacklist: () -> Unit
+    onHide: () -> Unit
 ) {
     val mergedSources = remember(job.mergedSourcesJson, job.portalId, job.url) {
         JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
     }
     val aiBadge = remember(job.aiModelUsed, job.aiContributions) { AiProvenance.jobCardBadge(job) }
-    val relevanceReasons = remember(job.scoreReasons, job.hasHomeOffice, job.isDirectEmployer, job.salaryMin, job.location) {
-        val parsed = job.scoreReasons.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(4)
-        if (parsed.isNotEmpty()) parsed else buildList {
-            if (job.location.isNotBlank()) add(job.location)
-            if (job.hasHomeOffice) add("Home office")
-            if (job.salaryMin != null || job.salaryText.isNotBlank()) add("Uvedena mzda")
-            if (job.isDirectEmployer) add("Přímý zaměstnavatel")
-            if (isEmpty()) add("Shoda s profilem")
-        }.take(4)
-    }
     val portalName = PortalId.fromId(job.portalId)?.displayName ?: JobDeduplicator.sourceDisplayName(job.portalId)
+    val isFresh = remember(job.fetchedAt, job.publishedText) { JobSearchEngine.isFreshToday(job) }
+    val salaryLabel = remember(job.salaryText, job.salaryMin, job.salaryMax) {
+        job.salaryText.ifBlank {
+            job.salaryMin?.let { min ->
+                if (job.salaryMax != null && job.salaryMax != min) "$min – ${job.salaryMax} Kč"
+                else "$min Kč"
+            }.orEmpty()
+        }
+    }
+    val appStatus = remember(job.applicationStatus) { ApplicationStatus.fromId(job.applicationStatus) }
+
+    // Deduplicate "Přímý zaměstnavatel" -> "Přímo od firmy" and exclude tags already shown as top badges
+    val relevanceReasons = remember(job.scoreReasons, job.hasHomeOffice, job.isDirectEmployer, salaryLabel, isFresh) {
+        val normalized = job.scoreReasons
+            .split("|")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { if (it.equals("Přímý zaměstnavatel", ignoreCase = true)) "Přímo od firmy" else it }
+            .distinct()
+            .filterNot { reason ->
+                (job.hasHomeOffice && reason.equals("Home office", ignoreCase = true)) ||
+                    (isFresh && reason.equals("Nové dnes", ignoreCase = true))
+            }
+            .take(3)
+        normalized
+    }
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -557,12 +590,19 @@ private fun JobCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(4.dp))
+                    val sourceLabel = if (mergedSources.size > 1) {
+                        "$portalName +${mergedSources.size - 1}"
+                    } else {
+                        portalName
+                    }
                     Text(
-                        text = buildString {
-                            append(job.company.ifBlank { "Zaměstnavatel neuveden" })
-                            if (job.location.isNotBlank()) append(" · ${job.location}")
-                        },
-                        style = MaterialTheme.typography.bodyMedium
+                        text = listOfNotNull(
+                            job.company.ifBlank { "Zaměstnavatel neuveden" },
+                            job.location.ifBlank { null },
+                            sourceLabel
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoutColors.InkMuted
                     )
                 }
                 IconButton(onClick = onToggleFavorite) {
@@ -574,159 +614,95 @@ private fun JobCard(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (job.hasHomeOffice) {
-                    BenefitBadge(
-                        text = "Home office",
-                        bg = ScoutColors.ForestLight,
-                        ink = ScoutColors.ForestDark,
-                        border = Color(0xFFC7E6D8)
-                    )
+            // At most 3 high-signal badges: Nové dnes, Home office, Mzda (or status / Přímo od firmy if room)
+            val badges = buildList {
+                if (isFresh) {
+                    add(Triple("Nové dnes", Color(0xFFECFDF5), Pair(Color(0xFF065F46), Color(0xFFA7F3D0))))
                 }
-                val salaryLabel = job.salaryText.ifBlank {
-                    job.salaryMin?.let { min ->
-                        if (job.salaryMax != null && job.salaryMax != min) "$min – ${job.salaryMax} Kč"
-                        else "$min Kč"
-                    }.orEmpty()
+                if (job.hasHomeOffice) {
+                    add(Triple("Home office", ScoutColors.ForestLight, Pair(ScoutColors.ForestDark, Color(0xFFC7E6D8))))
                 }
                 if (salaryLabel.isNotBlank()) {
-                    BenefitBadge(
-                        text = salaryLabel,
-                        bg = ScoutColors.SalaryBg,
-                        ink = ScoutColors.SalaryInk,
-                        border = ScoutColors.SalaryBorder
-                    )
+                    add(Triple(salaryLabel, ScoutColors.SalaryBg, Pair(ScoutColors.SalaryInk, ScoutColors.SalaryBorder)))
                 }
-                if (job.matchScore > 0) {
-                    BenefitBadge(
-                        text = job.matchScore.toString() + " % shoda",
-                        bg = ScoutColors.ForestLight,
-                        ink = ScoutColors.ForestDark,
-                        border = Color(0xFFC7E6D8)
-                    )
+                if (size < 3 && appStatus != ApplicationStatus.NEW) {
+                    val colors = applicationStatusBadgeColors(appStatus)
+                    add(Triple(appStatus.labelCz, colors.first, Pair(colors.second, colors.third)))
                 }
-                val appStatus = ApplicationStatus.fromId(job.applicationStatus)
-                if (appStatus != ApplicationStatus.NEW) {
-                    BenefitBadge(
-                        text = appStatus.labelCz,
-                        bg = Color(0xFFEEF2FF),
-                        ink = Color(0xFF3730A3),
-                        border = Color(0xFFC7D2FE)
-                    )
+                if (size < 3 && job.isDirectEmployer) {
+                    add(Triple("Přímo od firmy", ScoutColors.ForestLight, Pair(ScoutColors.ForestDark, Color(0xFFC7E6D8))))
                 }
-                if (job.contractType.isNotBlank()) {
-                    BenefitBadge(
-                        text = job.contractType,
-                        bg = ScoutColors.PaperBg,
-                        ink = ScoutColors.InkPrimary,
-                        border = ScoutColors.CardBorder
-                    )
-                }
-                if (job.isDirectEmployer) {
-                    BenefitBadge(
-                        text = "Přímo od firmy",
-                        bg = ScoutColors.ForestLight,
-                        ink = ScoutColors.ForestDark,
-                        border = Color(0xFFC7E6D8)
-                    )
-                }
-                if (mergedSources.size > 1) {
-                    mergedSources.take(2).forEach { src ->
-                        BenefitBadge(
-                            text = src.sourceName,
-                            bg = ScoutColors.PaperBg,
-                            ink = ScoutColors.InkMuted,
-                            border = ScoutColors.CardBorder
-                        )
-                    }
-                    if (mergedSources.size > 2) {
-                        BenefitBadge(
-                            text = "+" + (mergedSources.size - 2),
-                            bg = ScoutColors.PaperBg,
-                            ink = ScoutColors.ForestPrimary,
-                            border = ScoutColors.CardBorder
-                        )
-                    }
-                } else {
-                    BenefitBadge(
-                        text = portalName,
-                        bg = ScoutColors.PaperBg,
-                        ink = ScoutColors.InkMuted,
-                        border = ScoutColors.CardBorder
-                    )
-                }
-            }
+            }.take(3)
 
-            Spacer(Modifier.height(10.dp))
-
-            // Prominent first-glance "Proč je relevantní" highlight strip
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = ScoutColors.ForestLight,
-                border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            if (badges.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Proč je relevantní",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ScoutColors.ForestDark
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        relevanceReasons.forEach { reason ->
-                            BenefitBadge(
-                                text = reason,
-                                bg = ScoutColors.CardSurface,
-                                ink = ScoutColors.ForestDark,
-                                border = Color(0xFFB3DCC9)
-                            )
-                        }
-                        aiBadge?.let { badge ->
-                            BenefitBadge(
-                                text = badge,
-                                bg = AiBadgeColors.Bg,
-                                ink = AiBadgeColors.Ink,
-                                border = AiBadgeColors.Border
-                            )
-                        }
+                    badges.forEach { (text, bg, inkBorder) ->
+                        BenefitBadge(text = text, bg = bg, ink = inkBorder.first, border = inkBorder.second)
                     }
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            if (relevanceReasons.isNotEmpty() || aiBadge != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val matchPrefix = if (job.matchScore > 0) "${job.matchScore} % · " else ""
+                    if (relevanceReasons.isNotEmpty()) {
+                        Text(
+                            text = matchPrefix + relevanceReasons.joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ScoutColors.InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (job.matchScore > 0) {
+                        Text(
+                            text = "Shoda ${job.matchScore} %",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ScoutColors.InkMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    aiBadge?.let { badge ->
+                        BenefitBadge(
+                            text = badge,
+                            bg = AiBadgeColors.Bg,
+                            ink = AiBadgeColors.Ink,
+                            border = AiBadgeColors.Border
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                     Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.InkMuted)
                     Spacer(Modifier.width(4.dp))
                     Text("Skrýt", color = ScoutColors.InkMuted)
                 }
-                if (job.company.isNotBlank()) {
-                    TextButton(onClick = onBlacklist, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                        Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.InkMuted)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Blokovat firmu", color = ScoutColors.InkMuted)
-                    }
-                }
             }
         }
     }
+}
+
+fun applicationStatusBadgeColors(status: ApplicationStatus): Triple<Color, Color, Color> = when (status) {
+    ApplicationStatus.SAVED -> Triple(ScoutColors.ForestLight, ScoutColors.ForestDark, Color(0xFFC7E6D8))
+    ApplicationStatus.APPLIED -> Triple(Color(0xFFEEF2FF), Color(0xFF3730A3), Color(0xFFC7D2FE))
+    ApplicationStatus.INTERVIEW -> Triple(Color(0xFFFEF3C7), Color(0xFF92400E), Color(0xFFFDE68A))
+    ApplicationStatus.REJECTED -> Triple(Color(0xFFFEE2E2), Color(0xFF991B1B), Color(0xFFFECACA))
+    ApplicationStatus.NEW -> Triple(ScoutColors.PaperBg, ScoutColors.InkMuted, ScoutColors.CardBorder)
 }
 
 @Composable

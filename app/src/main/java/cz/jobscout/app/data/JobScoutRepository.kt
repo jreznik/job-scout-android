@@ -46,6 +46,7 @@ import cz.jobscout.app.domain.fetcher.JobDetailFetcher
 import cz.jobscout.app.domain.fetcher.ParsedJobListing
 import cz.jobscout.app.domain.fetcher.PortalFetchSummary
 import cz.jobscout.app.domain.fetcher.PortalFetcher
+import cz.jobscout.app.domain.fetcher.PortalHtmlParser
 import cz.jobscout.app.domain.filter.JobFilterEngine
 import cz.jobscout.app.domain.filter.JobSearchEngine
 import cz.jobscout.app.domain.filter.RawJobCandidate
@@ -176,6 +177,9 @@ class JobScoutRepository(context: Context) {
     }.getOrDefault(true)
 
     companion object {
+        fun filterOutNonJobPromo(jobs: List<JobListingEntity>): List<JobListingEntity> =
+            jobs.filterNot { PortalHtmlParser.isNonJobPromoOrBoilerplate(it.title, it.url, it.snippet) }
+
         private const val KEY_FILTER_CONFIG = "filter_config"
         private const val KEY_APP_SETTINGS = "app_settings"
         private const val KEY_SEARCH_PROFILES = "search_profiles"
@@ -275,10 +279,25 @@ class JobScoutRepository(context: Context) {
             )
         }
         portalDao.insertIfMissing(defaults)
+        purgeNonJobPromoRows()
     }
 
-    fun observeMatchingJobs(): Flow<List<JobListingEntity>> = jobDao.observeMatchingJobs()
-    fun observeFavorites(): Flow<List<JobListingEntity>> = jobDao.observeFavorites()
+    /** Deletes any stale non-job promo/job-alert banners previously persisted in Room. */
+    suspend fun purgeNonJobPromoRows(): Int {
+        val staleIds = jobDao.getAllSync()
+            .filter { PortalHtmlParser.isNonJobPromoOrBoilerplate(it.title, it.url, it.snippet) }
+            .map { it.id }
+        if (staleIds.isNotEmpty()) {
+            staleIds.chunked(500).forEach { jobDao.deleteByIds(it) }
+        }
+        return staleIds.size
+    }
+
+    fun observeMatchingJobs(): Flow<List<JobListingEntity>> =
+        jobDao.observeMatchingJobs().map { filterOutNonJobPromo(it) }
+
+    fun observeFavorites(): Flow<List<JobListingEntity>> =
+        jobDao.observeFavorites().map { filterOutNonJobPromo(it) }
     fun observePortals(): Flow<List<PortalStateEntity>> = portalDao.observeAll()
     fun observeDataUsage(): Flow<List<DataUsageEntity>> = dataUsageDao.observeAll()
     fun observeAiProvenance() = jobDao.observeAiProvenance()
@@ -296,8 +315,8 @@ class JobScoutRepository(context: Context) {
     suspend fun getAppSettings(): AppSettings =
         AppSettings.deserialize(settingsDao.getValue(KEY_APP_SETTINGS))
 
-    suspend fun getMatchingJobsSync(): List<JobListingEntity> = jobDao.getMatchingJobsSync()
-    suspend fun getFavoritesSync(): List<JobListingEntity> = jobDao.getFavoritesSync()
+    suspend fun getMatchingJobsSync(): List<JobListingEntity> = filterOutNonJobPromo(jobDao.getMatchingJobsSync())
+    suspend fun getFavoritesSync(): List<JobListingEntity> = filterOutNonJobPromo(jobDao.getFavoritesSync())
     suspend fun countUnreadMatching(): Int = jobDao.countUnreadMatching()
 
     suspend fun saveFilterConfig(config: FilterConfig) {
@@ -612,13 +631,16 @@ class JobScoutRepository(context: Context) {
         parsedList: List<ParsedJobListing>,
         config: FilterConfig
     ): Int {
-        if (parsedList.isEmpty()) return 0
+        val cleanParsed = parsedList.filterNot {
+            PortalHtmlParser.isNonJobPromoOrBoilerplate(it.title, it.url, it.snippet)
+        }
+        if (cleanParsed.isEmpty()) return 0
         val existingAll = jobDao.getAllSync()
         val existingById = existingAll.associateBy { it.id }
         val existingGroupKeys = existingAll.mapNotNull { it.dedupGroupKey.takeIf(String::isNotBlank) }.toSet()
         val now = System.currentTimeMillis()
 
-        val incomingEntities = parsedList.map { item ->
+        val incomingEntities = cleanParsed.map { item ->
             val existing = existingById[item.id]
             val eval = JobFilterEngine.evaluate(
                 RawJobCandidate(
@@ -719,7 +741,7 @@ class JobScoutRepository(context: Context) {
         val settings = getAppSettings()
         val key = rawKeyOverride?.trim()?.takeIf { it.isNotBlank() }
             ?: secureApiKeyStore.getKey(provider)
-            ?: return ConnectionTestResult.Failed("Nejprve zadejte nebo uložte API klíč pro " + provider.displayName + ".")
+            ?: return ConnectionTestResult.Failed("Nejprve zadej nebo ulož API klíč pro " + provider.displayName + ".")
         val model = modelOverride?.trim()?.takeIf { it.isNotBlank() }
             ?: aiInferenceRouter.modelFor(provider, settings)
         return cloudAiClient.testConnection(provider, key, model)

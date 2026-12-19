@@ -34,12 +34,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.FilterConfig
-import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.data.model.PortalId
+import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.ui.PortalWebViewActivity
 import cz.jobscout.app.ui.theme.ScoutColors
 import java.text.SimpleDateFormat
@@ -103,8 +104,9 @@ fun PortalsScreen(
                 Text("Pracovní portály", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Do placených portálů (Jobs.cz, Prace.cz) se stačí přihlásit jednou — aplikace si uloží relaci a stahuje šetrně jako běžný prohlížeč.",
-                    style = MaterialTheme.typography.bodyMedium
+                    "Do portálů vyžadujících účet se stačí přihlásit jednou — aplikace si uloží relaci a stahuje šetrně.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ScoutColors.InkMuted
                 )
             }
         }
@@ -122,9 +124,11 @@ fun PortalsScreen(
 
         item {
             Text(
-                "Doporučená hlavní sada",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 6.dp)
+                "Hlavní portály",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = ScoutColors.ForestDark,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
             )
         }
 
@@ -150,9 +154,11 @@ fun PortalsScreen(
 
         item {
             Text(
-                "Další připravené portály (volitelné)",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 10.dp)
+                "Další portály",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = ScoutColors.ForestDark,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp)
             )
         }
 
@@ -217,7 +223,7 @@ private fun PortalRowCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(portal.displayName, style = MaterialTheme.typography.titleLarge)
-                    Text(portal.shortNoteCz, style = MaterialTheme.typography.bodyMedium)
+                    Text(portal.shortNoteCz, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
                 }
                 Switch(
                     checked = enabled,
@@ -243,8 +249,8 @@ private fun PortalRowCard(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = state?.lastStatusMessage ?: "Dočasně pozastaveno kvůli ochraně účtu",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = humanizeSourceError(state?.lastStatusMessage ?: "Dočasně pozastaveno kvůli ochraně účtu"),
+                            style = MaterialTheme.typography.bodySmall,
                             color = ScoutColors.WarnInk
                         )
                         Row(
@@ -285,7 +291,7 @@ private fun PortalRowCard(
                 ) {
                     Text(
                         text = if (portal.requiresLogin) {
-                            if (state?.loggedInHint == true) "Otevřít / obnovit přihlášení" else "Přihlásit se"
+                            if (state?.loggedInHint == true) "Obnovit přihlášení" else "Přihlásit se"
                         } else {
                             "Otevřít portál"
                         },

@@ -85,7 +85,7 @@ class CloudAiClient(
         } catch (_: SocketTimeoutException) {
             AiCompletionResult.Failure("Vypršel časový limit připojení k " + provider.displayName + ".")
         } catch (_: UnknownHostException) {
-            AiCompletionResult.Failure("Nelze se připojit k serveru " + provider.displayName + " — zkontrolujte internet.")
+            AiCompletionResult.Failure("Nelze se připojit k serveru " + provider.displayName + " — zkontroluj internet.")
         } catch (_: IOException) {
             AiCompletionResult.Failure("Chyba sítě při komunikaci s " + provider.displayName + ".")
         } catch (_: Throwable) {
