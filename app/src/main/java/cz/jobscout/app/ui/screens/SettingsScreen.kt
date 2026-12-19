@@ -46,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.DataUsageEntity
@@ -76,6 +78,8 @@ fun SettingsScreen(
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onToggleWifiServer: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    notificationsAllowed: Boolean = false,
+    onRequestBatteryExemption: () -> Unit = {},
     sourceHealth: List<SourceHealthEntity> = emptyList(),
     onRetrySource: (String) -> Unit = {},
     onDisableSource: (String) -> Unit = {},
@@ -196,22 +200,32 @@ fun SettingsScreen(
                     }
                 }
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = onRequestNotificationPermission,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ScoutColors.CardBorder)
-                    ) {
-                        Icon(
-                            Icons.Outlined.NotificationsActive,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = ScoutColors.ForestPrimary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Povolit notifikace v Androidu", color = ScoutColors.ForestPrimary)
-                    }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onRequestNotificationPermission,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (notificationsAllowed) ScoutColors.ForestPrimary else Color(0xFFB3261E)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (notificationsAllowed) ScoutColors.ForestLight else Color.Transparent
+                    )
+                ) {
+                    Icon(
+                        Icons.Outlined.NotificationsActive,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (notificationsAllowed) "Notifikace povoleny ✓" else "Povolit notifikace v Androidu",
+                        color = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E),
+                        fontWeight = if (notificationsAllowed) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                }
+                if (notificationsAllowed) {
+                    Text("Klepnutím upravíš kanály notifikací v Androidu.", style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
+                } else {
+                    Text("Bez povolení ti nepřijdou upozornění na nové nabídky.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB3261E))
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -257,7 +271,7 @@ fun SettingsScreen(
                 lastBackgroundRunAt = appSettings.lastBackgroundCheckAt,
                 lastBackgroundRunStatus = appSettings.lastBackgroundCheckStatus
             )
-            OemBackgroundGuideCard(health = effectiveBgHealth)
+            OemBackgroundGuideCard(health = effectiveBgHealth, onRequestBatteryExemption = onRequestBatteryExemption)
         }
 
         // 3. NETWORK MODE & MONTHLY MOBILE DATA CAP

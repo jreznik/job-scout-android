@@ -336,6 +336,7 @@ data class AppSettings(
     val wifiServerPort: Int = 8080,
     val sourceCooldownOption: SourceCooldownOption = SourceCooldownOption.HOURS_24,
     val hasShownAboutOnFirstLaunch: Boolean = false,
+    val hasPromptedInitialPermissions: Boolean = false,
     val lastBackgroundCheckAt: Long = 0L,
     val lastBackgroundCheckStatus: String = ""
 ) {
@@ -367,6 +368,7 @@ data class AppSettings(
         "wifiServerPort=$wifiServerPort",
         "sourceCooldownOption=${sourceCooldownOption.id}",
         "hasShownAboutOnFirstLaunch=$hasShownAboutOnFirstLaunch",
+        "hasPromptedInitialPermissions=$hasPromptedInitialPermissions",
         "lastBackgroundCheckAt=$lastBackgroundCheckAt",
         "lastBackgroundCheckStatus=${lastBackgroundCheckStatus.replace("\n", " ")}"
     ).joinToString("\n")
@@ -417,6 +419,7 @@ data class AppSettings(
                 wifiServerPort = (map["wifiServerPort"]?.toIntOrNull() ?: d.wifiServerPort).coerceIn(1024, 65535),
                 sourceCooldownOption = SourceCooldownOption.fromId(map["sourceCooldownOption"]),
                 hasShownAboutOnFirstLaunch = map["hasShownAboutOnFirstLaunch"]?.toBooleanStrictOrNull() ?: d.hasShownAboutOnFirstLaunch,
+                hasPromptedInitialPermissions = map["hasPromptedInitialPermissions"]?.toBooleanStrictOrNull() ?: d.hasPromptedInitialPermissions,
                 lastBackgroundCheckAt = map["lastBackgroundCheckAt"]?.toLongOrNull() ?: d.lastBackgroundCheckAt,
                 lastBackgroundCheckStatus = map["lastBackgroundCheckStatus"] ?: d.lastBackgroundCheckStatus
             )

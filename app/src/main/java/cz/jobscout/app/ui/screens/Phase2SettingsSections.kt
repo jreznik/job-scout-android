@@ -957,7 +957,8 @@ fun PendingParserFixesCard(
 
 @Composable
 fun OemBackgroundGuideCard(
-    health: BackgroundHealthStatus
+    health: BackgroundHealthStatus,
+    onRequestBatteryExemption: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lastRunFormatted = remember(health.lastBackgroundRunAt) {
@@ -1002,13 +1003,26 @@ fun OemBackgroundGuideCard(
 
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        runCatching { context.startActivity(OemBackgroundGuide.batteryOptimizationIntent(context)) }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
-                ) {
-                    Text(if (health.batteryUnrestricted) "Otevřít nastavení baterie" else "Povolit výjimku baterie")
+                if (health.batteryUnrestricted) {
+                    OutlinedButton(
+                        onClick = {
+                            android.widget.Toast.makeText(context, "Výjimka baterie je už aktivní.", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = ScoutColors.ForestLight)
+                    ) {
+                        Text("Výjimka baterie aktivní ✓", color = ScoutColors.ForestDark, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            if (onRequestBatteryExemption != null) onRequestBatteryExemption()
+                            else runCatching { context.startActivity(OemBackgroundGuide.batteryOptimizationIntent(context)) }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
+                    ) {
+                        Text("Povolit výjimku baterie")
+                    }
                 }
                 OutlinedButton(
                     onClick = {

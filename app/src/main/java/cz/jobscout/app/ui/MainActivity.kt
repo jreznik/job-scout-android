@@ -3,6 +3,11 @@ package cz.jobscout.app.ui
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
+import cz.jobscout.app.domain.background.InitialPermissionsPolicy
+import cz.jobscout.app.domain.background.SystemPermissions
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -105,11 +110,28 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
+    val context = LocalContext.current
+    var permState by remember { mutableStateOf(SystemPermissions.read(context)) }
+    val refreshSystemPermissions: () -> Unit = { permState = SystemPermissions.read(context) }
+    var notifAskedThisSession by rememberSaveable { mutableStateOf(false) }
+    var initialPermsHandled by rememberSaveable { mutableStateOf(false) }
+
+    val settingsResultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+        onResult = { refreshSystemPermissions() }
+    )
+    val launchBatteryExemption: () -> Unit = {
+        val ok = runCatching { settingsResultLauncher.launch(SystemPermissions.requestBatteryExemptionIntent(context)) }.isSuccess
+        if (!ok) runCatching { settingsResultLauncher.launch(SystemPermissions.batterySettingsIntent()) }
+    }
+    var chainBatteryAfterNotif by remember { mutableStateOf(false) }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshActiveAiEngine()
+                refreshSystemPermissions()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -118,8 +140,30 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { }
+        onResult = {
+            refreshSystemPermissions()
+            if (chainBatteryAfterNotif) {
+                chainBatteryAfterNotif = false
+                if (!SystemPermissions.read(context).batteryOptimizationExempt) launchBatteryExemption()
+            }
+        }
     )
+    val onNotificationButton: () -> Unit = {
+        val activity = context as? android.app.Activity
+        when {
+            permState.notificationsAllowed ->
+                runCatching { settingsResultLauncher.launch(SystemPermissions.appNotificationSettingsIntent(context)) }
+            SystemPermissions.needsRuntimeNotificationPermission(context) && (!notifAskedThisSession ||
+                (activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS))) -> {
+                notifAskedThisSession = true
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            else -> {
+                Toast.makeText(context, "Povol notifikace v nastavení Androidu", Toast.LENGTH_SHORT).show()
+                runCatching { settingsResultLauncher.launch(SystemPermissions.appNotificationSettingsIntent(context)) }
+            }
+        }
+    }
 
     val tabs = listOf(
         NavTab("Nabídky", Icons.Outlined.WorkOutline),
@@ -162,6 +206,20 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
         }
     }
     val showAbout = manualAboutOpen || startupAboutOpen
+    val aboutPendingOrShowing = showAbout || (loadedAppSettings?.hasShownAboutOnFirstLaunch == false && !startupAboutHandled)
+    LaunchedEffect(loadedAppSettings, aboutPendingOrShowing) {
+        if (InitialPermissionsPolicy.shouldPrompt(loadedAppSettings, aboutPendingOrShowing, initialPermsHandled)) {
+            initialPermsHandled = true
+            vm.markInitialPermissionsPrompted()
+            if (SystemPermissions.needsRuntimeNotificationPermission(context)) {
+                chainBatteryAfterNotif = true
+                notifAskedThisSession = true
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (!SystemPermissions.read(context).batteryOptimizationExempt) {
+                launchBatteryExemption()
+            }
+        }
+    }
     if (showAbout) {
         AboutDialog(
             versionName = "0.5",
@@ -293,13 +351,11 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard,
                     onApproveParserFix = vm::approveParserFix,
                     onRejectParserFix = vm::rejectParserFix,
-                    backgroundHealth = vm.getBackgroundHealthStatus(appSettings),
+                    backgroundHealth = vm.getBackgroundHealthStatus(appSettings).copy(batteryUnrestricted = permState.batteryOptimizationExempt),
+                    notificationsAllowed = permState.notificationsAllowed,
+                    onRequestBatteryExemption = launchBatteryExemption,
                     onOpenAbout = { manualAboutOpen = true },
-                    onRequestNotificationPermission = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
+                    onRequestNotificationPermission = onNotificationButton
                 )
             }
         }

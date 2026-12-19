@@ -164,6 +164,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _statusBanner.value = null
     }
 
+    fun markInitialPermissionsPrompted() = viewModelScope.launch {
+        val current = repo.getAppSettings()
+        if (!current.hasPromptedInitialPermissions) {
+            repo.saveAppSettings(current.copy(hasPromptedInitialPermissions = true))
+        }
+    }
+
     fun markAboutShown() = viewModelScope.launch {
         repo.markAboutShown()
     }

@@ -1,6 +1,7 @@
 package cz.jobscout.app
 
 import cz.jobscout.app.data.model.AppSettings
+import cz.jobscout.app.domain.background.InitialPermissionsPolicy
 import cz.jobscout.app.domain.background.OemVendor
 import cz.jobscout.app.ui.screens.AboutDialogConstants
 import cz.jobscout.app.ui.screens.StartupAboutPolicy
@@ -54,5 +55,20 @@ class AboutAndOemGuideTest {
         // Subsequent launches with persisted hasShownAboutOnFirstLaunch=true -> never auto-show
         val secondLaunch = AppSettings.deserialize(firstLaunch.copy(hasShownAboutOnFirstLaunch = true).serialize())
         assertFalse(StartupAboutPolicy.shouldAutoShow(secondLaunch, alreadyHandledThisSession = false))
+    }
+
+    @Test
+    fun initialPermissionsFlagPersistsAndPolicyPromptsOnceAfterAbout() {
+        val fresh = AppSettings.defaults()
+        assertFalse(fresh.hasPromptedInitialPermissions)
+        // legacy serialized settings without the key default to false -> existing installs get prompted once
+        assertFalse(AppSettings.deserialize("hasShownAboutOnFirstLaunch=true").hasPromptedInitialPermissions)
+        assertTrue(AppSettings.deserialize(fresh.copy(hasPromptedInitialPermissions = true).serialize()).hasPromptedInitialPermissions)
+
+        assertFalse(InitialPermissionsPolicy.shouldPrompt(null, aboutDialogShowing = false, alreadyHandledThisSession = false))
+        assertFalse(InitialPermissionsPolicy.shouldPrompt(fresh, aboutDialogShowing = true, alreadyHandledThisSession = false))
+        assertTrue(InitialPermissionsPolicy.shouldPrompt(fresh, aboutDialogShowing = false, alreadyHandledThisSession = false))
+        assertFalse(InitialPermissionsPolicy.shouldPrompt(fresh, aboutDialogShowing = false, alreadyHandledThisSession = true))
+        assertFalse(InitialPermissionsPolicy.shouldPrompt(fresh.copy(hasPromptedInitialPermissions = true), false, false))
     }
 }
