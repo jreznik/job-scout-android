@@ -236,6 +236,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo.clearPortalPause(portalId)
         _statusBanner.value = "Pozastavení portálu bylo zrušeno."
     }
+
+    fun getVerificationUrlForPortal(portalId: String): String? =
+        repo.getVerificationUrlForPortal(portalId)
+
+    fun onPortalVerificationCompleted(portalId: String) = viewModelScope.launch {
+        repo.clearPortalPause(portalId)
+        _statusBanner.value = "Ověření uloženo, zkouším znovu stáhnout…"
+        checkNow()
+    }
     fun markPortalLoggedIn(portalId: String) = viewModelScope.launch {
         repo.markPortalLoggedIn(portalId)
     }

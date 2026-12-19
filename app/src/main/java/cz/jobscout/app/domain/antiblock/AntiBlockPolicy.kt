@@ -31,8 +31,7 @@ class AntiBlockPolicy(
     private val random: Random = Random.Default
 ) {
     companion object {
-        const val CONSISTENT_ANDROID_CHROME_UA =
-            "Mozilla/5.0 (Linux; Android 14; motorola edge 40) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36"
+        const val CONSISTENT_ANDROID_CHROME_UA = SharedBrowserUserAgent.ANDROID_CHROME_UA
 
         val PUBLIC_UA_POOL = listOf(
             CONSISTENT_ANDROID_CHROME_UA,
@@ -52,12 +51,7 @@ class AntiBlockPolicy(
     fun dayKey(nowMs: Long): String =
         Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).format(DAY_FORMATTER)
 
-    fun userAgentFor(portal: PortalId): String =
-        if (portal.requiresLogin) {
-            CONSISTENT_ANDROID_CHROME_UA
-        } else {
-            PUBLIC_UA_POOL[random.nextInt(PUBLIC_UA_POOL.size)]
-        }
+    fun userAgentFor(portal: PortalId): String = SharedBrowserUserAgent.ANDROID_CHROME_UA
 
     fun canRequest(portal: PortalId, state: PortalStateEntity, nowMs: Long): FetchDecision {
         if (!state.enabled) {

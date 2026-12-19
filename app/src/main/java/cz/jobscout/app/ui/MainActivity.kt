@@ -294,7 +294,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     localAiDiagnostics = localAiDiagnostics,
                     onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard,
                     onUpdateApplicationStatus = vm::updateApplicationStatus,
-                    onFetchFullDescription = vm::fetchFullJobDescription
+                    onFetchFullDescription = vm::fetchFullJobDescription,
+                    getVerificationUrl = vm::getVerificationUrlForPortal,
+                    onVerificationCompleted = vm::onPortalVerificationCompleted
                 )
                 1 -> FavoritesScreen(
                     favorites = favorites,
@@ -318,7 +320,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onDisableSource = vm::disableSource,
                     directCompaniesPack = vm.directCompaniesPack,
                     filterConfig = filterConfig,
-                    onUpdateFilter = vm::updateFilterConfig
+                    onUpdateFilter = vm::updateFilterConfig,
+                    getVerificationUrl = vm::getVerificationUrlForPortal,
+                    onVerificationCompleted = vm::onPortalVerificationCompleted
                 )
                 3 -> SettingsScreen(
                     appSettings = appSettings,

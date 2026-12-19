@@ -1,5 +1,9 @@
 package cz.jobscout.app.ui.screens
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -50,9 +56,37 @@ fun PortalsScreen(
     onDisableSource: (String) -> Unit = {},
     directCompaniesPack: DirectCompaniesPack? = null,
     filterConfig: FilterConfig = FilterConfig.defaults(),
-    onUpdateFilter: ((FilterConfig) -> FilterConfig) -> Unit = {}
+    onUpdateFilter: ((FilterConfig) -> FilterConfig) -> Unit = {},
+    getVerificationUrl: (String) -> String? = { id -> PortalId.fromId(id)?.let { it.searchUrls.firstOrNull() ?: it.loginUrl } },
+    onVerificationCompleted: (String) -> Unit = { onClearPause(it) }
 ) {
     val context = LocalContext.current
+    val verificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val pid = result.data?.getStringExtra(PortalWebViewActivity.EXTRA_PORTAL_ID)
+            if (!pid.isNullOrBlank()) {
+                Toast.makeText(context, "Ověření uloženo, zkouším znovu stáhnout…", Toast.LENGTH_SHORT).show()
+                onVerificationCompleted(pid)
+            }
+        }
+    }
+    val launchVerification: (String) -> Unit = { portalId ->
+        val portal = PortalId.fromId(portalId)
+        val url = getVerificationUrl(portalId) ?: portal?.searchUrls?.firstOrNull() ?: portal?.loginUrl
+        if (!url.isNullOrBlank()) {
+            verificationLauncher.launch(
+                PortalWebViewActivity.createIntent(
+                    context = context,
+                    url = url,
+                    title = (portal?.displayName ?: portalId) + " · Ověření",
+                    portalId = portalId,
+                    verificationMode = true
+                )
+            )
+        }
+    }
     val stateMap = portalStates.associateBy { it.portalId }
     val corePortals = PortalId.entries.filter { it.isCore }
     val optionalPortals = PortalId.entries.filter { !it.isCore }
@@ -80,7 +114,8 @@ fun PortalsScreen(
                 SourceErrorNoticeCard(
                     problematicSources = problematicSources,
                     onRetrySource = onRetrySource,
-                    onDisableSource = onDisableSource
+                    onDisableSource = onDisableSource,
+                    onSolveVerification = launchVerification
                 )
             }
         }
@@ -108,7 +143,8 @@ fun PortalsScreen(
                         )
                     )
                 },
-                onClearPause = { onClearPause(portal.id) }
+                onClearPause = { onClearPause(portal.id) },
+                onSolveVerification = { launchVerification(portal.id) }
             )
         }
 
@@ -135,7 +171,8 @@ fun PortalsScreen(
                         )
                     )
                 },
-                onClearPause = { onClearPause(portal.id) }
+                onClearPause = { onClearPause(portal.id) },
+                onSolveVerification = { launchVerification(portal.id) }
             )
         }
         if (directCompaniesPack != null) {
@@ -156,7 +193,8 @@ private fun PortalRowCard(
     state: PortalStateEntity?,
     onToggle: (Boolean) -> Unit,
     onLogin: () -> Unit,
-    onClearPause: () -> Unit
+    onClearPause: () -> Unit,
+    onSolveVerification: () -> Unit = onLogin
 ) {
     val enabled = state?.enabled ?: portal.defaultEnabled
     val now = System.currentTimeMillis()
@@ -200,18 +238,29 @@ private fun PortalRowCard(
                     border = BorderStroke(1.dp, ScoutColors.WarnBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = state?.lastStatusMessage ?: "Dočasně pozastaveno kvůli ochraně účtu",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ScoutColors.WarnInk,
-                            modifier = Modifier.weight(1f)
+                            color = ScoutColors.WarnInk
                         )
-                        TextButton(onClick = onClearPause) {
-                            Text("Obnovit", color = ScoutColors.WarnInk)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = onSolveVerification,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
+                            ) {
+                                Text("Vyřešit ověření")
+                            }
+                            TextButton(onClick = onClearPause) {
+                                Text("Obnovit", color = ScoutColors.WarnInk)
+                            }
                         }
                     }
                 }

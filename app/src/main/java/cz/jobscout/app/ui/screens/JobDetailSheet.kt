@@ -583,9 +583,18 @@ fun JobDetailSheet(
                 Spacer(Modifier.height(4.dp))
             }
 
-            // Sticky bottom CTA row: Open in App + Open in Chrome
+            // Sticky bottom CTA: prominent button to jump to the portal's webpage (in-app or Chrome)
             HorizontalDivider(color = ScoutColors.CardBorder)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            val portalDisplayName = cz.jobscout.app.data.model.PortalId.fromId(currentJob.portalId)?.displayName
+                ?: JobDeduplicator.sourceDisplayName(currentJob.portalId)
+            Text(
+                text = "Přejít na stránku portálu ($portalDisplayName)",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ScoutColors.InkMuted
+            )
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -596,17 +605,17 @@ fun JobDetailSheet(
                     onClick = { onOpenInApp(currentJob.url, currentJob.title) },
                     colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.25f)
                 ) {
                     Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("V aplikaci")
+                    Text("Otevřít na $portalDisplayName", maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = { onOpenInChrome(currentJob.url) },
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, ScoutColors.ForestPrimary),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.9f)
                 ) {
                     Icon(
                         Icons.AutoMirrored.Outlined.OpenInNew,
@@ -615,7 +624,7 @@ fun JobDetailSheet(
                         tint = ScoutColors.ForestPrimary
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("V Chrome", color = ScoutColors.ForestPrimary)
+                    Text("V Chrome", color = ScoutColors.ForestPrimary, maxLines = 1)
                 }
             }
         }

@@ -76,12 +76,36 @@ object PortalSearchUrlBuilder {
         return emptyList()
     }
 
+    fun buildLinkedInGuestSearchUrl(query: String, location: String, start: Int = 0): String {
+        val qEnc = URLEncoder.encode(query, "UTF-8")
+        val locEnc = URLEncoder.encode(location.ifBlank { "Czechia" }, "UTF-8")
+        val safeStart = start.coerceAtLeast(0)
+        return "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=$qEnc&location=$locEnc&start=$safeStart"
+    }
+
     fun buildUrls(
         portal: PortalId,
         config: FilterConfig?,
-        packConfig: PortalSourceConfig? = null
+        packConfig: PortalSourceConfig? = null,
+        hasLinkedInLoginCookie: Boolean = false
     ): List<String> {
         val fallback = packConfig?.searchUrls?.takeIf { it.isNotEmpty() } ?: portal.searchUrls
+        if (portal == PortalId.LINKEDIN) {
+            val queries = config?.let { extractQueryTerms(it) }.orEmpty()
+            val locationLabel = config?.let { resolveLocationLabel(it) } ?: "Czechia"
+            val primaryQuery = queries.firstOrNull().orEmpty()
+            val guestUrl = buildLinkedInGuestSearchUrl(primaryQuery, locationLabel, start = 0)
+            val webUrl = if (config != null && (queries.isNotEmpty() || resolveLocationSlug(config) != null)) {
+                buildPortalUrl(portal, primaryQuery, resolveLocationSlug(config), locationLabel)
+            } else {
+                fallback.firstOrNull() ?: buildPortalUrl(portal, primaryQuery, null, locationLabel)
+            }
+            return if (hasLinkedInLoginCookie) {
+                listOf(webUrl, guestUrl).distinct()
+            } else {
+                listOf(guestUrl, webUrl).distinct()
+            }
+        }
         if (config == null) return fallback
 
         val queries = extractQueryTerms(config)

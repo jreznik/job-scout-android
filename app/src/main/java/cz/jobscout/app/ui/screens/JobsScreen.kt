@@ -1,5 +1,9 @@
 package cz.jobscout.app.ui.screens
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -114,9 +118,37 @@ fun JobsScreen(
     localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
     onResetLocalGemmaCrashGuard: () -> Unit = {},
     onUpdateApplicationStatus: (String, ApplicationStatus) -> Unit = { _, _ -> },
-    onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null
+    onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null,
+    getVerificationUrl: (String) -> String? = { id -> PortalId.fromId(id)?.let { it.searchUrls.firstOrNull() ?: it.loginUrl } },
+    onVerificationCompleted: (String) -> Unit = { onRetrySource(it) }
 ) {
     val context = LocalContext.current
+    val verificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val pid = result.data?.getStringExtra(PortalWebViewActivity.EXTRA_PORTAL_ID)
+            if (!pid.isNullOrBlank()) {
+                Toast.makeText(context, "Ověření uloženo, zkouším znovu stáhnout…", Toast.LENGTH_SHORT).show()
+                onVerificationCompleted(pid)
+            }
+        }
+    }
+    val launchVerification: (String) -> Unit = { portalId ->
+        val portal = PortalId.fromId(portalId)
+        val url = getVerificationUrl(portalId) ?: portal?.searchUrls?.firstOrNull() ?: portal?.loginUrl
+        if (!url.isNullOrBlank()) {
+            verificationLauncher.launch(
+                PortalWebViewActivity.createIntent(
+                    context = context,
+                    url = url,
+                    title = (portal?.displayName ?: portalId) + " · Ověření",
+                    portalId = portalId,
+                    verificationMode = true
+                )
+            )
+        }
+    }
     var query by remember { mutableStateOf("") }
     var onlyHomeOffice by remember { mutableStateOf(false) }
     var onlyFreshToday by remember { mutableStateOf(false) }
@@ -342,7 +374,8 @@ fun JobsScreen(
                 SourceErrorNoticeCard(
                     problematicSources = problematicSources,
                     onRetrySource = onRetrySource,
-                    onDisableSource = onDisableSource
+                    onDisableSource = onDisableSource,
+                    onSolveVerification = launchVerification
                 )
             }
         }
@@ -466,15 +499,8 @@ fun JobsScreen(
                     job = job,
                     onOpen = {
                         onOpenJob(job.id)
-                        context.startActivity(
-                            PortalWebViewActivity.createIntent(
-                                context = context,
-                                url = job.url,
-                                title = job.title
-                            )
-                        )
+                        detailJobId = job.id
                     },
-                    onOpenDetail = { detailJobId = job.id },
                     onToggleFavorite = { onToggleFavorite(job.id) },
                     onHide = { onHideJob(job.id) },
                     onBlacklist = { if (job.company.isNotBlank()) onBlacklistCompany(job.company) }
@@ -489,7 +515,6 @@ fun JobsScreen(
 private fun JobCard(
     job: JobListingEntity,
     onOpen: () -> Unit,
-    onOpenDetail: () -> Unit,
     onToggleFavorite: () -> Unit,
     onHide: () -> Unit,
     onBlacklist: () -> Unit
@@ -687,9 +712,6 @@ private fun JobCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onOpenDetail, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                    Text(if (mergedSources.size > 1) "Detail (" + mergedSources.size + " zdroje)" else "Detail", color = ScoutColors.ForestPrimary)
-                }
                 TextButton(onClick = onHide, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                     Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScoutColors.InkMuted)
                     Spacer(Modifier.width(4.dp))

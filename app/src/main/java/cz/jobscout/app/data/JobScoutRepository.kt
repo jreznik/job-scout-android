@@ -38,7 +38,9 @@ import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.ai.cloud.SecureApiKeyStore
 import cz.jobscout.app.domain.pipeline.ResilientParsingPipeline
 import cz.jobscout.app.domain.dedup.JobDeduplicator
+import cz.jobscout.app.domain.fetcher.BlockedUrlStore
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetchSummary
+import cz.jobscout.app.domain.fetcher.SharedPrefsBlockedUrlStore
 import cz.jobscout.app.domain.fetcher.DirectCompanyFetcher
 import cz.jobscout.app.domain.fetcher.JobDetailFetcher
 import cz.jobscout.app.domain.fetcher.ParsedJobListing
@@ -99,6 +101,7 @@ class JobScoutRepository(context: Context) {
     val gemmaModelManager = GemmaModelManager(appContext)
     private val networkStateProvider = AndroidNetworkStateProvider(appContext)
     val secureApiKeyStore: SecureApiKeyStore = SecureApiKeyStore.createAndroid(appContext)
+    val blockedUrlStore: BlockedUrlStore = SharedPrefsBlockedUrlStore.create(appContext)
 
     private val sharedHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -153,7 +156,8 @@ class JobScoutRepository(context: Context) {
         client = sharedHttpClient,
         onLayoutDrift = { sourceId, sourceName, baseUrl, html ->
             selfHealingCoordinator.analyzeAndQueueProposal(sourceId, sourceName, baseUrl, html)
-        }
+        },
+        blockedUrlStore = blockedUrlStore
     )
 
     private val directCompanyFetcher = DirectCompanyFetcher(
@@ -341,6 +345,12 @@ class JobScoutRepository(context: Context) {
     suspend fun clearPortalPause(portalId: String) {
         portalDao.clearPause(portalId)
         sourceHealthDao.clearCooldown(portalId)
+        blockedUrlStore.clearBlockedUrl(portalId)
+    }
+
+    fun getVerificationUrlForPortal(portalId: String): String? {
+        val portal = PortalId.fromId(portalId) ?: return null
+        return BlockedUrlStore.resolveVerificationUrl(portal, blockedUrlStore.getBlockedUrl(portalId))
     }
 
     fun observeSourceHealth(): Flow<List<SourceHealthEntity>> = sourceHealthDao.observeAll()

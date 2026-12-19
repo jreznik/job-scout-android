@@ -41,7 +41,8 @@ class PortalFetcher(
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .build(),
-    private val onLayoutDrift: (suspend (sourceId: String, sourceName: String, baseUrl: String, html: String) -> Unit)? = null
+    private val onLayoutDrift: (suspend (sourceId: String, sourceName: String, baseUrl: String, html: String) -> Unit)? = null,
+    private val blockedUrlStore: BlockedUrlStore? = null
 ) {
     /**
      * Fetches a single portal strictly sequentially, reusing WebView CookieManager cookies,
@@ -97,7 +98,15 @@ class PortalFetcher(
                 var workingHealth = existingHealth
                 var any304 = false
                 val defaultUrls = packConfig?.searchUrls?.takeIf { it.isNotEmpty() } ?: portal.searchUrls
-                val searchUrls = PortalSearchUrlBuilder.buildUrls(portal, filterConfig, packConfig)
+                val hasLinkedInLoginCookie = if (portal == PortalId.LINKEDIN) {
+                    runCatching {
+                        CookieManager.getInstance().getCookie("https://www.linkedin.com")
+                            ?.contains("li_at=") == true
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+                val searchUrls = PortalSearchUrlBuilder.buildUrls(portal, filterConfig, packConfig, hasLinkedInLoginCookie)
                 val usingDefaultUrls = (searchUrls == defaultUrls)
                 val selectorRules = packConfig?.selectorRules ?: PortalHtmlParser.defaultRulesFor(portal)
 
@@ -201,6 +210,11 @@ class PortalFetcher(
                                 }
 
                                 if (parseRes.failureReason.isHardBlock) {
+                                    val hasFallbackRemaining = portal == PortalId.LINKEDIN && index + 1 < searchUrls.size
+                                    if (hasFallbackRemaining) {
+                                        return@use
+                                    }
+                                    blockedUrlStore?.saveBlockedUrl(portal.id, searchUrl)
                                     workingState = policy.recordBlock(workingState, reqNow, code)
                                         .copy(
                                             pausedUntilMs = nextHealth.cooldownUntilAt.takeIf { it > 0L } ?: workingState.pausedUntilMs,
@@ -220,6 +234,7 @@ class PortalFetcher(
                                 }
                             } else {
                                 collected += parseRes.listings
+                                blockedUrlStore?.clearBlockedUrl(portal.id)
                                 workingState = policy.recordSuccess(workingState, reqNow, collected.size)
                                 portalStateDao.upsert(workingState)
 
@@ -240,6 +255,7 @@ class PortalFetcher(
                                 sourceHealthDao?.upsert(nextHealth)
                             }
                         }
+                        if (portal == PortalId.LINKEDIN && collected.isNotEmpty()) break
                     } catch (e: Exception) {
                         val reqNow = System.currentTimeMillis()
                         val msg = e.message ?: "Síťová chyba"

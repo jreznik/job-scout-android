@@ -1,6 +1,7 @@
 package cz.jobscout.app.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -25,9 +26,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -41,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cz.jobscout.app.JobScoutApp
-import cz.jobscout.app.domain.antiblock.AntiBlockPolicy
+import cz.jobscout.app.domain.antiblock.SharedBrowserUserAgent
 import cz.jobscout.app.domain.security.SafeUrlValidator
 import cz.jobscout.app.ui.theme.JobScoutTheme
 import cz.jobscout.app.ui.theme.ScoutColors
@@ -51,6 +56,7 @@ class PortalWebViewActivity : ComponentActivity() {
 
     private var webViewRef: WebView? = null
     private var portalIdExtra: String? = null
+    private var verificationMode: Boolean = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +71,7 @@ class PortalWebViewActivity : ComponentActivity() {
         }
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "Portál"
         portalIdExtra = intent.getStringExtra(EXTRA_PORTAL_ID)
+        verificationMode = intent.getBooleanExtra(EXTRA_VERIFICATION_MODE, false)
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -114,8 +121,32 @@ class PortalWebViewActivity : ComponentActivity() {
                                 tint = ScoutColors.ForestPrimary
                             )
                         }
-                        TextButton(onClick = { finishAndSaveCookies() }) {
-                            Text("Hotovo", color = ScoutColors.ForestPrimary)
+                        if (verificationMode) {
+                            Button(
+                                onClick = { finishAndSaveCookies() },
+                                colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Hotovo, ověřeno")
+                            }
+                        } else {
+                            TextButton(onClick = { finishAndSaveCookies() }) {
+                                Text("Hotovo", color = ScoutColors.ForestPrimary)
+                            }
+                        }
+                    }
+
+                    if (verificationMode) {
+                        Surface(
+                            color = ScoutColors.WarnBg,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Vyřeš ověření (nebo se přihlas) a pak klepni na „Hotovo, ověřeno“.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ScoutColors.WarnInk,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
                         }
                     }
 
@@ -141,7 +172,7 @@ class PortalWebViewActivity : ComponentActivity() {
                                 settings.allowContentAccess = false
                                 settings.javaScriptCanOpenWindowsAutomatically = false
                                 settings.setSupportMultipleWindows(false)
-                                settings.userAgentString = AntiBlockPolicy.CONSISTENT_ANDROID_CHROME_UA
+                                settings.userAgentString = SharedBrowserUserAgent.ANDROID_CHROME_UA
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
                                         view: WebView?,
@@ -187,6 +218,11 @@ class PortalWebViewActivity : ComponentActivity() {
                 app.repository.markPortalLoggedIn(pid)
             }
         }
+        if (verificationMode) {
+            setResult(Activity.RESULT_OK, Intent().apply {
+                if (!pid.isNullOrBlank()) putExtra(EXTRA_PORTAL_ID, pid)
+            })
+        }
         finish()
     }
 
@@ -204,17 +240,20 @@ class PortalWebViewActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_TITLE = "extra_title"
-        private const val EXTRA_PORTAL_ID = "extra_portal_id"
+        const val EXTRA_PORTAL_ID = "extra_portal_id"
+        const val EXTRA_VERIFICATION_MODE = "extra_verification_mode"
 
         fun createIntent(
             context: Context,
             url: String,
             title: String,
-            portalId: String? = null
+            portalId: String? = null,
+            verificationMode: Boolean = false
         ): Intent = Intent(context, PortalWebViewActivity::class.java).apply {
             putExtra(EXTRA_URL, url)
             putExtra(EXTRA_TITLE, title)
             if (portalId != null) putExtra(EXTRA_PORTAL_ID, portalId)
+            if (verificationMode) putExtra(EXTRA_VERIFICATION_MODE, true)
         }
     }
 }

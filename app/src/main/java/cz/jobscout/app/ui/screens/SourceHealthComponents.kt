@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.FilterConfig
+import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.SourceCooldownOption
 import cz.jobscout.app.data.model.SourceHealthState
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
@@ -59,11 +60,13 @@ fun formatCooldownLabel(cooldownUntilAt: Long): String = when {
  * Dedicated error notice card surfaced on Nabídky / Portály when one or more sources
  * stopped working, hit 403/429/CAPTCHA, or suffered layout drift.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SourceErrorNoticeCard(
     problematicSources: List<SourceHealthEntity>,
     onRetrySource: (String) -> Unit,
     onDisableSource: (String) -> Unit,
+    onSolveVerification: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (problematicSources.isEmpty()) return
@@ -125,7 +128,21 @@ fun SourceErrorNoticeCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = ScoutColors.InkMuted
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (onSolveVerification != null && PortalId.fromId(src.sourceId) != null) {
+                                androidx.compose.material3.Button(
+                                    onClick = { onSolveVerification(src.sourceId) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                        containerColor = ScoutColors.ForestPrimary
+                                    )
+                                ) {
+                                    Text("Vyřešit ověření")
+                                }
+                            }
                             OutlinedButton(
                                 onClick = { onRetrySource(src.sourceId) },
                                 shape = RoundedCornerShape(10.dp),
