@@ -41,8 +41,8 @@ Aplikace funguje plně i **bez AI** — vyhledávání, filtry, synonyma, učen�
 
 Pokud chceš pokročilejší shrnutí inzerátů, vytěžení CV nebo konkrétní návrhy úprav životopisu, můžeš si v *Nastavení* zvolit jeden ze dvou AI režimů:
 
-- **Lokální model přímo v telefonu (např. Gemma):** model se jednou stáhne do zařízení, pak běží zdarma a 100 % soukromě bez odesílání dat ven. Kvalita a rychlost závisí na výkonu telefonu a nedosahuje přesnosti velkých cloudových modelů.
-- **Vlastní API klíč (OpenAI, Anthropic, Gemini, OpenRouter):** text se posílá zvolenému poskytovateli na tvůj vlastní účet (platíš jen reálnou spotřebu), na oplátku dostaneš nejvyšší kvalitu analýzy i doporučení k úpravě CV.
+- **Lokální model přímo v telefonu (Gemma 4 E2B/E4B přes LiteRT-LM, případně systémový Gemini Nano přes AICore):** model se jednou stáhne do zařízení, pak běží zdarma a 100 % soukromě bez odesílání dat ven. Kvalita a rychlost závisí na výkonu telefonu a nedosahuje přesnosti velkých cloudových modelů.
+- **Vlastní API klíč (Claude / Anthropic, Gemini / Google, ChatGPT / OpenAI, Grok / xAI):** text se posílá zvolenému poskytovateli na tvůj vlastní účet (platíš jen reálnou spotřebu), na oplátku dostaneš nejvyšší kvalitu analýzy i doporučení k úpravě CV.
 
 **Soukromí:** databáze nabídek, uložená hledání, poznámky i pracovní profil zůstávají lokálně v telefonu. Profil je zcela volitelný a osobní údaje jako **jméno, věk ani pohlaví nikdy nevstupují** do filtrování, hodnocení, učení ani do žádného AI dotazu.
 

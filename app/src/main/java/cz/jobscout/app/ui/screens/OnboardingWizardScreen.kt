@@ -717,7 +717,7 @@ private fun OnboardingStepAiModes(
     // Mode 2: Local on-device AI
     AiModeComparisonCard(
         icon = Icons.Outlined.PhoneAndroid,
-        title = "Lokální AI v telefonu (např. Gemma)",
+        title = "Lokální AI v telefonu (Gemma 4 / AICore)",
         badge = if (activeAiResolution.ready && !activeAiResolution.engine.isCloud) "Aktivní" else null,
         body = "Model se jednou stáhne do telefonu (~1,5–3 GB), pak běží zdarma a 100 % soukromě bez odesílání dat ven. Skvělý na rychlá shrnutí a orientační hodnocení, ale je pomalejší a méně přesný než velké cloudové modely — záleží na výkonu telefonu.",
         meta = "Soukromí: 100 % v telefonu · Cena: zdarma · Kvalita: orientační"
@@ -736,7 +736,7 @@ private fun OnboardingStepAiModes(
         icon = Icons.Outlined.Cloud,
         title = "Cloudové modely přes vlastní API klíč",
         badge = if (activeAiResolution.ready && activeAiResolution.engine.isCloud) "Aktivní" else null,
-        body = "OpenAI, Anthropic, Gemini nebo OpenRouter. Text inzerátu se posílá vybranému poskytovateli na tvůj vlastní účet (platíš jen reálnou spotřebu — většinou haléře za inzerát), ale dostaneš nejvyšší kvalitu rozboru, přesnější pochopení požadavků a nejlepší doporučení k úpravě CV.",
+        body = "Claude (Anthropic), Gemini (Google), ChatGPT (OpenAI) nebo Grok (xAI). Text inzerátu se posílá vybranému poskytovateli na tvůj vlastní účet (platíš jen reálnou spotřebu — většinou haléře za inzerát), ale dostaneš nejvyšší kvalitu rozboru, přesnější pochopení požadavků a nejlepší doporučení k úpravě CV.",
         meta = "Soukromí: přes tvůj API účet · Cena: haléře / dotaz · Kvalita: nejvyšší"
     ) {
         OutlinedButton(
