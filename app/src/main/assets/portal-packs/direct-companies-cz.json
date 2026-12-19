@@ -3,9 +3,9 @@
   "kind": "direct_companies",
   "country": "CZ",
   "schemaVersion": 1,
-  "packVersion": 1,
-  "updatedAt": "2026-12-18",
-  "sha256": "b13b5dc0d1fc977d20ba48d4a73f93fd5fccc9b7691ba94c2c10fe3f355b3a13",
+  "packVersion": 2,
+  "updatedAt": "2026-12-19",
+  "sha256": "c541e266aab6f120a47d286c45d0c1ebb11fdabd623fb2dac4fc08e08be17f4d",
   "sectors": [
     {
       "id": "finance",
@@ -93,7 +93,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -130,7 +130,7 @@
       "name": "Raiffeisenbank",
       "sectorId": "finance",
       "careersUrl": "https://rb.jobs.cz/",
-      "listUrl": "https://rb.jobs.cz/",
+      "listUrl": "https://rb.jobs.cz/volna-mista",
       "adapterType": "teamio_career_pages",
       "adapterConfig": {
         "host": "rb.jobs.cz"
@@ -143,7 +143,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -178,7 +178,7 @@
       "name": "Generali Česká pojišťovna",
       "sectorId": "finance",
       "careersUrl": "https://generaliceska.jobs.cz/",
-      "listUrl": "https://generaliceska.jobs.cz/",
+      "listUrl": "https://generaliceska.jobs.cz/volna-mista",
       "adapterType": "teamio_career_pages",
       "adapterConfig": {
         "host": "generaliceska.jobs.cz"
@@ -191,7 +191,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -215,7 +215,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -307,10 +307,12 @@
       "id": "prazdroj",
       "name": "Plzeňský Prazdroj",
       "sectorId": "agro",
-      "careersUrl": "https://careersasahiinternational.jobs.hr.cloud.sap/PrazdrojCZ",
-      "listUrl": "https://careersasahiinternational.jobs.hr.cloud.sap/PrazdrojCZ/go/All-jobs-PrazdrojCZ/8558402/",
-      "adapterType": "successfactors_rmk",
-      "adapterConfig": {},
+      "careersUrl": "https://prazdroj.jobs.cz/",
+      "listUrl": "https://prazdroj.jobs.cz/",
+      "adapterType": "teamio_career_pages",
+      "adapterConfig": {
+        "host": "prazdroj.jobs.cz"
+      },
       "employerAliases": [
         "Plzeňský Prazdroj",
         "Asahi"
@@ -319,7 +321,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -376,7 +378,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -384,8 +386,17 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
+          "ul#work-filter-items > li"
+        ],
+        "linkSelectors": [
           "a[href*='/prace/']"
+        ],
+        "titleSelectors": [
+          ".work-heading strong",
+          ".work-heading"
+        ],
+        "locationSelectors": [
+          "p.work-location"
         ],
         "jobUrlHints": [
           "/prace/"
@@ -512,7 +523,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -520,8 +531,13 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
           "a[href*='/volna-mista/']"
+        ],
+        "linkSelectors": [
+          "a[href*='/volna-mista/']"
+        ],
+        "titleSelectors": [
+          "a"
         ],
         "jobUrlHints": [
           "/volna-mista/"
@@ -592,7 +608,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -600,8 +616,15 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
+          "div.content-module.hr"
+        ],
+        "linkSelectors": [
           "a[href*='/volne-pozice/kariera/']"
+        ],
+        "titleSelectors": [
+          ".head h2",
+          "h3",
+          "h2"
         ],
         "jobUrlHints": [
           "/volne-pozice/kariera/"
@@ -747,7 +770,10 @@
       "careersUrl": "https://ibqbjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Honeywell/jobs",
       "listUrl": "https://ibqbjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Honeywell/jobs",
       "adapterType": "oracle_orc",
-      "adapterConfig": {},
+      "adapterConfig": {
+        "apiUrl": "https://ibqbjb.fa.ocs.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber=CX_1,keyword=%22Czech%22,limit=25",
+        "countryFilter": "Czech|Česk"
+      },
       "employerAliases": [
         "Honeywell"
       ],
@@ -757,7 +783,7 @@
         "CZ010"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -848,7 +874,7 @@
       "sectorId": "industry",
       "careersUrl": "https://www.prusa3d.com/cs/stranka/volna-mista_472/",
       "listUrl": "https://www.prusa3d.com/cs/stranka/volna-mista_472/",
-      "adapterType": "html_list",
+      "adapterType": "webview_generic",
       "adapterConfig": {},
       "employerAliases": [
         "Prusa Research"
@@ -857,20 +883,11 @@
         "CZ010"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
         "maxRequestsPerDay": 12
-      },
-      "selectorRules": {
-        "cardSelectors": [
-          "article",
-          "a[href*='/cs/volna-mista/']"
-        ],
-        "jobUrlHints": [
-          "/cs/volna-mista/"
-        ]
       }
     },
     {
@@ -1364,7 +1381,7 @@
       "sectorId": "retail_logistics",
       "careersUrl": "https://www.zasilkovna.cz/volne-pozice",
       "listUrl": "https://www.zasilkovna.cz/volne-pozice",
-      "adapterType": "recruitis",
+      "adapterType": "html_list",
       "adapterConfig": {},
       "employerAliases": [
         "Zásilkovna",
@@ -1374,7 +1391,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -1382,8 +1399,17 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
+          "div.w-100 > div.border-bottom"
+        ],
+        "linkSelectors": [
           "a[href*='/pozice/']"
+        ],
+        "titleSelectors": [
+          "h4.job-title",
+          "h4"
+        ],
+        "locationSelectors": [
+          "p.text-body-small-grey"
         ],
         "jobUrlHints": [
           "/pozice/"
@@ -1475,12 +1501,11 @@
       "id": "zentiva",
       "name": "Zentiva",
       "sectorId": "health",
-      "careersUrl": "https://zentiva.wd3.myworkdayjobs.com/cs-CZ/Zentiva",
-      "listUrl": "https://zentiva.wd3.myworkdayjobs.com/cs-CZ/Zentiva",
-      "adapterType": "workday",
+      "careersUrl": "https://zentiva.jobs.cz/",
+      "listUrl": "https://zentiva.jobs.cz/",
+      "adapterType": "teamio_career_pages",
       "adapterConfig": {
-        "apiUrl": "https://zentiva.wd3.myworkdayjobs.com/wday/cxs/zentiva/Zentiva/jobs",
-        "countryFilter": "Czech"
+        "host": "zentiva.jobs.cz"
       },
       "employerAliases": [
         "Zentiva"
@@ -1584,7 +1609,7 @@
         "CZ064"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -1592,12 +1617,21 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
-          "tr",
-          "a[href*='pracovni-prilezitosti']"
+          "div.job-item"
+        ],
+        "linkSelectors": [
+          "div.h4 a[href]",
+          "a[href]"
+        ],
+        "titleSelectors": [
+          "div.h4 a",
+          ".h4"
+        ],
+        "snippetSelectors": [
+          "span.clinic-title"
         ],
         "jobUrlHints": [
-          "pracovni-prilezitosti"
+          "/p"
         ]
       }
     },
@@ -1607,7 +1641,7 @@
       "sectorId": "health",
       "careersUrl": "https://www.fnmotol.cz/kariera/volna-pracovni-mista/",
       "listUrl": "https://www.fnmotol.cz/kariera/volna-pracovni-mista/",
-      "adapterType": "recruitis",
+      "adapterType": "webview_generic",
       "adapterConfig": {},
       "employerAliases": [
         "FN Motol",
@@ -1617,7 +1651,7 @@
         "CZ010"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -1670,7 +1704,7 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
@@ -1678,11 +1712,16 @@
       },
       "selectorRules": {
         "cardSelectors": [
-          "article",
-          "a[href*='/volne-pozice/']"
+          "a[href*='/cs/kariera/volne-pozice/']:not([aria-hidden='true'])"
+        ],
+        "linkSelectors": [
+          "a[href*='/cs/kariera/volne-pozice/']"
+        ],
+        "titleSelectors": [
+          "a"
         ],
         "jobUrlHints": [
-          "/volne-pozice/"
+          "/cs/kariera/volne-pozice/"
         ]
       }
     },
@@ -1714,7 +1753,7 @@
       "sectorId": "construction",
       "careersUrl": "https://jobboerse.strabag.at/jobs-overview.php?language=CZ",
       "listUrl": "https://jobboerse.strabag.at/jobs-overview.php?language=CZ",
-      "adapterType": "html_list",
+      "adapterType": "webview_generic",
       "adapterConfig": {},
       "employerAliases": [
         "STRABAG"
@@ -1723,21 +1762,11 @@
         "CZ-ALL"
       ],
       "directEmployer": true,
-      "parserVersion": 1,
+      "parserVersion": 2,
       "enabled": true,
       "verification": "http_200",
       "rateLimitPolicy": {
         "maxRequestsPerDay": 12
-      },
-      "selectorRules": {
-        "cardSelectors": [
-          "article",
-          "tr",
-          "a[href*='job']"
-        ],
-        "jobUrlHints": [
-          "job"
-        ]
       }
     },
     {

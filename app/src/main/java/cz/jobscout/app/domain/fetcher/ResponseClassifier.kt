@@ -95,7 +95,7 @@ object ResponseClassifier {
         val sample = trimmed.take(12_000).lowercase()
 
         // Explicit Cloudflare / CAPTCHA / bot challenge detection
-        if (isCaptchaOrBotChallenge(sample)) {
+        if (isCaptchaOrBotChallenge(sample, trimmed.length)) {
             return ParseFailureReason.CAPTCHA_CHALLENGE
         }
 
@@ -134,7 +134,7 @@ object ResponseClassifier {
         }
     }
 
-    fun isCaptchaOrBotChallenge(lowerBody: String): Boolean {
+    fun isCaptchaOrBotChallenge(lowerBody: String, fullBodyLength: Int = lowerBody.length): Boolean {
         if (lowerBody.contains("cf-browser-verification") ||
             lowerBody.contains("cf-challenge") ||
             lowerBody.contains("challenge-platform") ||
@@ -151,10 +151,14 @@ object ResponseClassifier {
         ) {
             return true
         }
-        // Explicit captcha widgets without normal job cards
-        val hasCaptchaWidget = lowerBody.contains("g-recaptcha") ||
-            lowerBody.contains("hcaptcha") ||
-            lowerBody.contains("captcha")
+        // Explicit captcha widgets on small challenge interstitials (large career pages often
+        // embed Google reCAPTCHA scripts for newsletter/application forms and are not bot walls)
+        val isSmallChallengePage = fullBodyLength < 45_000
+        val hasCaptchaWidget = isSmallChallengePage && (
+            lowerBody.contains("g-recaptcha") ||
+                lowerBody.contains("hcaptcha") ||
+                lowerBody.contains("captcha")
+            )
         val hasAccessDenied = lowerBody.contains("access denied") && lowerBody.length < 4_000
         return hasCaptchaWidget || hasAccessDenied
     }

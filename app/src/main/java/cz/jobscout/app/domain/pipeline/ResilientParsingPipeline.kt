@@ -79,6 +79,21 @@ class ResilientParsingPipeline(
                 countryFilter = request.countryFilter,
                 portal = request.portalId
             )
+            "teamio_career_pages" -> StructuredFeedExtractors.parseTeamioCapybaraJson(
+                sourceId = request.sourceId,
+                json = request.rawBody,
+                hostOrigin = request.baseUrl,
+                companyName = request.defaultCompany,
+                portal = request.portalId
+            )
+            "oracle_orc" -> StructuredFeedExtractors.parseOracleOrcJson(
+                sourceId = request.sourceId,
+                json = request.rawBody,
+                careersBaseUrl = request.baseUrl,
+                companyName = request.defaultCompany,
+                countryFilter = request.countryFilter,
+                portal = request.portalId
+            )
             "phenom" -> StructuredFeedExtractors.parsePhenomEmbeddedJson(
                 sourceId = request.sourceId,
                 html = request.rawBody,

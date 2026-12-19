@@ -156,6 +156,7 @@ data class LocalAiDiagnostics(
  */
 interface DeviceDiagnosticsProvider {
     fun describeDevice(): String
+    fun availableRamMb(): Long? = null
 }
 
 object JvmDeviceDiagnosticsProvider : DeviceDiagnosticsProvider {
@@ -168,6 +169,15 @@ object JvmDeviceDiagnosticsProvider : DeviceDiagnosticsProvider {
 }
 
 class AndroidDeviceDiagnosticsProvider(private val context: Context) : DeviceDiagnosticsProvider {
+    override fun availableRamMb(): Long? {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+        return runCatching {
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            memInfo.availMem / (1024L * 1024L)
+        }.getOrNull()
+    }
+
     override fun describeDevice(): String {
         val appCtx = context.applicationContext
         val am = runCatching {
@@ -249,7 +259,8 @@ class InMemoryNativeCrashStore : NativeCrashStore {
 class NativeCrashCircuitBreaker(
     private val store: NativeCrashStore,
     val runtimeVersionTag: String = LITERTLM_VERSION_TAG,
-    val sdkVersion: String = extractSdkVersion(runtimeVersionTag)
+    val sdkVersion: String = extractSdkVersion(runtimeVersionTag),
+    val appUpdateTimeMs: Long = 0L
 ) {
     private val lock = Any()
 
@@ -257,13 +268,25 @@ class NativeCrashCircuitBreaker(
     fun modelKey(modelPath: String): String = "$runtimeVersionTag:$modelPath"
 
     /**
-     * Full crash-guard signature scoped to LiteRT-LM SDK version + model file name + size + mtime.
+     * Full crash-guard signature scoped to LiteRT-LM SDK version + optional APK install/update
+     * timestamp + model file name + size + mtime.
+     * Including [appUpdateTimeMs] automatically invalidates a stale crash guard when the user
+     * installs a new APK over a running process (which can kill an in-flight native call).
      */
-    fun modelSignature(modelFileName: String, modelSizeBytes: Long, modelLastModified: Long): String =
-        "$sdkVersion|$modelFileName|$modelSizeBytes|$modelLastModified"
+    fun modelSignature(
+        modelFileName: String,
+        modelSizeBytes: Long,
+        modelLastModified: Long,
+        appUpdateTimeMs: Long = this.appUpdateTimeMs
+    ): String =
+        if (appUpdateTimeMs > 0L) {
+            "$sdkVersion|$appUpdateTimeMs|$modelFileName|$modelSizeBytes|$modelLastModified"
+        } else {
+            "$sdkVersion|$modelFileName|$modelSizeBytes|$modelLastModified"
+        }
 
     fun modelSignature(modelFile: File): String =
-        modelSignature(modelFile.name, modelFile.length(), modelFile.lastModified())
+        modelSignature(modelFile.name, modelFile.length(), modelFile.lastModified(), appUpdateTimeMs)
 
     private fun promoteInFlightLocked(currentSignature: String?) {
         val inFlight = store.getString(KEY_IN_FLIGHT)
@@ -597,6 +620,20 @@ data class LiteRtInitAttempt(
 object LiteRtInitPolicy {
     const val MAX_ERROR_CHARS = 420
 
+    /**
+     * Dynamically picks the LiteRT-LM KV-cache / context window size based on currently
+     * available device RAM to avoid GPU/native OOM kills on constrained devices:
+     * - < 3.0 GB free (< 3072 MB): 2048 tokens
+     * - 3.0 GB .. 4.5 GB free (3072..4607 MB): 2560 tokens
+     * - >= 4.5 GB free (>= 4608 MB): 4096 tokens
+     */
+    fun chooseMaxNumTokensForAvailableRamMb(availableRamMb: Long?): Int = when {
+        availableRamMb == null -> 2560
+        availableRamMb < 3072L -> 2048
+        availableRamMb < 4608L -> 2560
+        else -> 4096
+    }
+
     fun versionedCacheDir(baseCacheDir: File, runtimeVersionTag: String): File {
         val safeTag = runtimeVersionTag.replace(Regex("[^A-Za-z0-9._-]"), "_")
         return File(baseCacheDir, safeTag)
@@ -706,6 +743,7 @@ class LiteRtLmInferenceEngine(
     private var loadedModelSignature: String? = null
     private var loadedVariant: GemmaModelVariant = GemmaModelVariant.NONE
     private var loadedBackendKind: LiteRtBackendKind? = null
+    private var loadedMaxNumTokens: Int = 2560
     private var cachedEngine: Engine? = null
 
     override val engine: AiEngine
@@ -811,7 +849,7 @@ class LiteRtLmInferenceEngine(
                                     topP = 0.95,
                                     temperature = 0.2
                                 ),
-                                maxOutputToken = maxTokens.coerceIn(64, 1024),
+                                maxOutputToken = minOf(maxTokens, loadedMaxNumTokens / 2).coerceIn(64, 1024),
                                 thinkingConfig = ThinkingConfig(enableThinking = false)
                             )
                             eng.createConversation(convConfig).use { conversation ->
@@ -889,6 +927,8 @@ class LiteRtLmInferenceEngine(
             else -> LiteRtBackendKind.GPU
         }
         val plan = LiteRtInitPolicy.buildAttemptPlan(primary = preferredPrimary)
+        val availRamMb = runCatching { deviceDiagnosticsProvider.availableRamMb() }.getOrNull()
+        val chosenMaxNumTokens = LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(availRamMb)
 
         val (winningAttempt, eng) = LiteRtInitPolicy.initializeWithFallback(
             plan = plan,
@@ -896,7 +936,7 @@ class LiteRtLmInferenceEngine(
             onAttemptStart = { attempt, dir ->
                 val cacheNote = dir?.name ?: "null"
                 onPhase(LiteRtPhase.ENGINE_CREATE, attempt.label)
-                crashBreaker.recordAttempt("Start ${attempt.label} [cacheDir=$cacheNote]")
+                crashBreaker.recordAttempt("Start ${attempt.label} [cacheDir=$cacheNote, maxTokens=$chosenMaxNumTokens]")
             },
             onAttemptResult = { attempt, _, durationMs, err ->
                 if (err == null) {
@@ -915,7 +955,7 @@ class LiteRtLmInferenceEngine(
             val config = EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backend,
-                maxNumTokens = 4096,
+                maxNumTokens = chosenMaxNumTokens,
                 cacheDir = dir?.absolutePath
             )
             val candidate = Engine(config)
@@ -933,6 +973,7 @@ class LiteRtLmInferenceEngine(
         loadedModelSignature = modelSig
         loadedVariant = variant
         loadedBackendKind = winningAttempt.backend
+        loadedMaxNumTokens = chosenMaxNumTokens
         return eng
     }
 

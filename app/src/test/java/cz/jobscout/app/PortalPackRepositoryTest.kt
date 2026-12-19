@@ -75,29 +75,31 @@ class PortalPackRepositoryTest {
 
             // Reject tampered checksum
             val originalRaw = assets.readAssetText("portal-packs/cz-portals.json")!!
-            val tampered = originalRaw.replace("\"packVersion\": 1", "\"packVersion\": 2")
+            val baseVersion = repo.loadPortalsPack().metadata.packVersion
+            val nextVersion = baseVersion + 1
+            val tampered = originalRaw.replace("\"packVersion\": $baseVersion", "\"packVersion\": $nextVersion")
             val badSha = repo.importPack(PortalPackRepository.PACK_CZ_PORTALS, tampered)
             assertTrue(badSha is PackImportResult.Rejected)
 
-            // Build valid v2 pack with matching canonical SHA-256
-            val v2Root = SimpleJson.parse(tampered) as JsonValue.Obj
-            val v2Sha = PortalPackRepository.computeCanonicalSha256(v2Root)
-            val validV2 = tampered.replace(Regex("\"sha256\":\\s*\"[0-9a-f]+\""), "\"sha256\": \"$v2Sha\"")
+            // Build valid next-version pack with matching canonical SHA-256
+            val nextRoot = SimpleJson.parse(tampered) as JsonValue.Obj
+            val nextSha = PortalPackRepository.computeCanonicalSha256(nextRoot)
+            val validNext = tampered.replace(Regex("\"sha256\":\\s*\"[0-9a-f]+\""), "\"sha256\": \"$nextSha\"")
 
-            val imported = repo.importPack(PortalPackRepository.PACK_CZ_PORTALS, validV2)
+            val imported = repo.importPack(PortalPackRepository.PACK_CZ_PORTALS, validNext)
             assertTrue(imported is PackImportResult.Activated)
-            assertEquals(2, (imported as PackImportResult.Activated).packVersion)
-            assertEquals(2, repo.loadPortalsPack().metadata.packVersion)
+            assertEquals(nextVersion, (imported as PackImportResult.Activated).packVersion)
+            assertEquals(nextVersion, repo.loadPortalsPack().metadata.packVersion)
 
             // Automatic rollback on runtime regression (failure rate >= 0.5)
             val restoredVersion = repo.recordPackRegression(PortalPackRepository.PACK_CZ_PORTALS, failureRate = 0.75)
-            assertEquals(1, restoredVersion)
-            assertEquals(1, repo.loadPortalsPack().metadata.packVersion)
+            assertEquals(baseVersion, restoredVersion)
+            assertEquals(baseVersion, repo.loadPortalsPack().metadata.packVersion)
 
-            // Re-import v2, then corrupt active file on disk -> loadPortalsPack auto-recovers to v1
-            assertTrue(repo.importPack(PortalPackRepository.PACK_CZ_PORTALS, validV2) is PackImportResult.Activated)
+            // Re-import nextVersion, then corrupt active file on disk -> loadPortalsPack auto-recovers to baseVersion
+            assertTrue(repo.importPack(PortalPackRepository.PACK_CZ_PORTALS, validNext) is PackImportResult.Activated)
             File(tempDir, "cz-portals.active.json").writeText("{corrupted-on-disk", Charsets.UTF_8)
-            assertEquals(1, repo.loadPortalsPack().metadata.packVersion)
+            assertEquals(baseVersion, repo.loadPortalsPack().metadata.packVersion)
         } finally {
             tempDir.deleteRecursively()
         }

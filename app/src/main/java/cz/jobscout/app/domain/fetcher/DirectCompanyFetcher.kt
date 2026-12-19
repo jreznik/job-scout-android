@@ -92,7 +92,47 @@ class DirectCompanyFetcher(
             }
 
             val targetUrl = company.adapterConfig["apiUrl"] ?: company.listUrl
-            val isJsonAdapter = company.adapterType in setOf("ashby", "smartrecruiters", "json_fragment", "workday") ||
+            if (company.adapterType == "teamio_career_pages") {
+                val teamioResp = fetchTeamioCapybaraGraphQl(company, sourceId)
+                if (teamioResp != null) {
+                    val reqNow = System.currentTimeMillis()
+                    val hostOrigin = "https://" + (company.adapterConfig["host"]
+                        ?: runCatching { java.net.URI(company.listUrl).host }.getOrNull().orEmpty())
+                    val parseRes = pipeline.execute(
+                        PipelineRequest(
+                            sourceId = sourceId,
+                            portalId = PortalId.JOBS_CZ,
+                            baseUrl = hostOrigin,
+                            rawBody = teamioResp.body,
+                            httpStatus = teamioResp.code,
+                            adapterType = "teamio_career_pages",
+                            selectorRules = company.selectorRules,
+                            defaultCompany = company.name,
+                            directEmployer = company.directEmployer
+                        )
+                    )
+                    if (!parseRes.failureReason.isFailure) {
+                        val nextHealth = SourceHealthManager.recordSuccess(
+                            existing = existingHealth,
+                            sourceId = sourceId,
+                            sourceName = company.name,
+                            sourceType = "direct_company",
+                            parserVersion = company.parserVersion,
+                            extractedCount = parseRes.listings.size,
+                            tierUsed = parseRes.tierUsed,
+                            nowMs = reqNow
+                        )
+                        sourceHealthDao.upsert(nextHealth)
+                        return@withContext parseRes.listings to DirectCompanyFetchSummary(
+                            companyId = company.id,
+                            companyName = company.name,
+                            fetchedCount = parseRes.listings.size
+                        )
+                    }
+                }
+            }
+
+            val isJsonAdapter = company.adapterType in setOf("ashby", "smartrecruiters", "json_fragment", "workday", "oracle_orc") ||
                 company.adapterType.endsWith("_api")
             val resp = if (company.adapterType == "workday") {
                 val searchText = company.adapterConfig["searchText"].orEmpty()
@@ -139,11 +179,12 @@ class DirectCompanyFetcher(
                 )
             }
 
+            val pipelineBaseUrl = if (company.adapterType == "oracle_orc") company.listUrl else targetUrl
             val parseRes = pipeline.execute(
                 PipelineRequest(
                     sourceId = sourceId,
                     portalId = PortalId.JOBS_CZ,
-                    baseUrl = targetUrl,
+                    baseUrl = pipelineBaseUrl,
                     rawBody = resp.body,
                     httpStatus = resp.code,
                     adapterType = company.adapterType,
@@ -329,18 +370,71 @@ class DirectCompanyFetcher(
         )
     }
 
+    private fun fetchTeamioCapybaraGraphQl(
+        company: DirectCompanySource,
+        sourceId: String
+    ): HttpGetResult? {
+        val pageResp = executeGet(
+            url = company.listUrl,
+            sourceId = sourceId,
+            sourceName = company.name,
+            acceptJson = false
+        )
+        if (pageResp.code !in 200..299 || pageResp.body.isBlank()) return null
+
+        val host = company.adapterConfig["host"]
+            ?: runCatching { java.net.URI(company.listUrl).host }.getOrNull().orEmpty()
+        if (host.isBlank()) return null
+        val origin = "https://$host"
+
+        var widgetCfg = extractTeamioWidgetConfig(pageResp.body)
+        if (widgetCfg == null) {
+            val scriptUrls = extractSameOriginScriptUrls(pageResp.body, origin)
+            for (scriptUrl in scriptUrls.take(4)) {
+                val jsResp = runCatching {
+                    executeGet(scriptUrl, sourceId, company.name, acceptJson = false)
+                }.getOrNull()
+                if (jsResp != null && jsResp.code in 200..299) {
+                    widgetCfg = extractTeamioWidgetConfig(jsResp.body)
+                    if (widgetCfg != null) break
+                }
+            }
+        }
+        val (widgetId, apiKey) = widgetCfg ?: return null
+
+        val query = TEAMIO_CAPYBARA_LISTING_QUERY
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+        val payload = """{"query":"$query","variables":{"widgetId":"$widgetId","page":1,"filters":[],"useExampleData":false,"host":"$host","rps":50}}"""
+        return executePostJson(
+            url = TEAMIO_CAPYBARA_GRAPHQL_URL,
+            jsonBody = payload,
+            sourceId = sourceId,
+            sourceName = company.name,
+            extraHeaders = mapOf(
+                "X-API-KEY" to apiKey,
+                "Origin" to origin,
+                "Referer" to company.listUrl
+            )
+        )
+    }
+
     private fun executePostJson(
         url: String,
         jsonBody: String,
         sourceId: String,
-        sourceName: String
+        sourceName: String,
+        extraHeaders: Map<String, String> = emptyMap()
     ): HttpGetResult {
-        val request = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(url)
             .tagDataUsageSource(sourceId, sourceName)
             .header("User-Agent", AntiBlockPolicy.CONSISTENT_ANDROID_CHROME_UA)
             .header("Accept", "application/json,text/plain,*/*")
             .header("Accept-Language", "cs-CZ,cs;q=0.9,en-US;q=0.8,en;q=0.7")
+        extraHeaders.forEach { (k, v) -> reqBuilder.header(k, v) }
+        val request = reqBuilder
             .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         client.newCall(request).execute().use { resp ->
@@ -379,6 +473,62 @@ class DirectCompanyFetcher(
                 etag = resp.header("ETag").orEmpty(),
                 lastModified = resp.header("Last-Modified").orEmpty()
             )
+        }
+    }
+
+    companion object {
+        const val TEAMIO_CAPYBARA_GRAPHQL_URL = "https://api.capybara.lmc.cz/api/graphql/widget"
+
+        const val TEAMIO_CAPYBARA_LISTING_QUERY =
+            "query LISTING_QUERY(\$widgetId: ID!, \$page: Int, \$filters: [JobAdFilter!]!, \$useExampleData: Boolean!, \$host: String, \$rps: Int) {" +
+                " widget(id: \$widgetId, useExampleData: \$useExampleData, host: \$host) {" +
+                " jobAdList(page: \$page, filters: \$filters, rps: \$rps) {" +
+                " paginator { totalNumberOfItems }" +
+                " groupedJobAds {" +
+                " jobAds { id title validFrom teaser locations { city region } salary { min max period currency } }" +
+                " groups { jobAds { id title validFrom teaser locations { city region } salary { min max period currency } }" +
+                " groups { jobAds { id title validFrom teaser locations { city region } salary { min max period currency } } } }" +
+                " } } } }"
+
+        private val WIDGET_ID_THEN_KEY = Regex(
+            """["']?(?:widgetId|id)["']?\s*:\s*["']([0-9a-fA-F-]{36})["'][^}]{0,300}?["']?apiKey["']?\s*:\s*["']([0-9a-fA-F]{32,})["']"""
+        )
+        private val WIDGET_KEY_THEN_ID = Regex(
+            """["']?apiKey["']?\s*:\s*["']([0-9a-fA-F]{32,})["'][^}]{0,300}?["']?(?:widgetId|id)["']?\s*:\s*["']([0-9a-fA-F-]{36})["']"""
+        )
+        private val SCRIPT_SRC_REGEX = Regex("""<script[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+        fun extractTeamioWidgetConfig(text: String): Pair<String, String>? {
+            WIDGET_ID_THEN_KEY.find(text)?.let { m ->
+                return m.groupValues[1] to m.groupValues[2]
+            }
+            WIDGET_KEY_THEN_ID.find(text)?.let { m ->
+                return m.groupValues[2] to m.groupValues[1]
+            }
+            return null
+        }
+
+        fun extractSameOriginScriptUrls(html: String, origin: String): List<String> {
+            val host = runCatching { java.net.URI(origin).host.orEmpty() }.getOrDefault("")
+            val cleanOrigin = origin.trimEnd('/')
+            return SCRIPT_SRC_REGEX.findAll(html)
+                .map { it.groupValues[1].trim() }
+                .filter { src ->
+                    (src.startsWith("/") && !src.startsWith("//")) ||
+                        (host.isNotBlank() && src.contains(host, ignoreCase = true))
+                }
+                .filterNot { src ->
+                    val lower = src.lowercase()
+                    lower.contains("react") || lower.contains("jquery") ||
+                        lower.contains("vendor") || lower.contains("cookie") ||
+                        lower.contains("atmoskop") || lower.contains("gtm")
+                }
+                .map { src ->
+                    if (src.startsWith("http://") || src.startsWith("https://")) src
+                    else cleanOrigin + src
+                }
+                .distinct()
+                .toList()
         }
     }
 }

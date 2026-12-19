@@ -132,7 +132,12 @@ class JobScoutRepository(context: Context) {
     private val localGemmaEngine = LiteRtLmInferenceEngine(
         gemmaModelManager = gemmaModelManager,
         cacheDir = File(appContext.cacheDir, "litertlm-cache"),
-        crashBreaker = NativeCrashCircuitBreaker(SharedPrefsNativeCrashStore.create(appContext)),
+        crashBreaker = NativeCrashCircuitBreaker(
+            store = SharedPrefsNativeCrashStore.create(appContext),
+            appUpdateTimeMs = runCatching {
+                appContext.packageManager.getPackageInfo(appContext.packageName, 0).lastUpdateTime
+            }.getOrDefault(0L)
+        ),
         deviceDiagnosticsProvider = AndroidDeviceDiagnosticsProvider(appContext)
     )
     private val localAiCoreEngine = MlKitAiCoreInferenceEngine()

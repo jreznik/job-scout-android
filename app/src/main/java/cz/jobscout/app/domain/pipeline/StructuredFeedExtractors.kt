@@ -382,12 +382,157 @@ object StructuredFeedExtractors {
      * whose postings list is legitimately empty (or has 0 matches for the country filter),
      * so the pipeline classifies it as EMPTY_RESULTS instead of false LAYOUT_DRIFT.
      */
+    /**
+     * Alma Career / Teamio Capybara Career Pages GraphQL Widget JSON (*.jobs.cz):
+     * POST https://api.capybara.lmc.cz/api/graphql/widget
+     */
+    fun parseTeamioCapybaraJson(
+        sourceId: String,
+        json: String,
+        hostOrigin: String,
+        companyName: String,
+        portal: PortalId = PortalId.JOBS_CZ
+    ): List<ParsedJobListing> {
+        val root = SimpleJson.parseObjectOrNull(json) ?: return emptyList()
+        val jobAdList = root.obj("data")?.obj("widget")?.obj("jobAdList") ?: return emptyList()
+        val groupedRoot = jobAdList.obj("groupedJobAds") ?: return emptyList()
+
+        val collectedAds = mutableListOf<JsonValue.Obj>()
+        fun collectFromGroup(group: JsonValue.Obj) {
+            group.arr("jobAds")?.items?.forEach { item ->
+                (item as? JsonValue.Obj)?.let { collectedAds += it }
+            }
+            group.arr("groups")?.items?.forEach { sub ->
+                (sub as? JsonValue.Obj)?.let { collectFromGroup(it) }
+            }
+        }
+        collectFromGroup(groupedRoot)
+
+        val origin = hostOrigin.trimEnd('/')
+        val seenIds = linkedSetOf<String>()
+        val out = mutableListOf<ParsedJobListing>()
+        for (ad in collectedAds) {
+            val adId = ad.string("id")?.trim().orEmpty()
+            val title = ad.string("title")?.trim().orEmpty()
+            if (title.length < 2) continue
+            if (adId.isNotBlank() && !seenIds.add(adId)) continue
+
+            val url = if (adId.isNotBlank()) "$origin/pd/$adId" else origin
+            val locationsArr = ad.arr("locations")?.items.orEmpty()
+            val locationParts = locationsArr.mapNotNull { loc ->
+                val locObj = loc as? JsonValue.Obj ?: return@mapNotNull null
+                val city = locObj.string("city")?.trim().orEmpty()
+                val region = locObj.string("region")?.trim().orEmpty()
+                listOf(city, region).filter { it.isNotBlank() }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
+            }.distinct()
+            val location = locationParts.take(3).joinToString(" / ")
+
+            val salaryObj = ad.obj("salary")
+            val salaryText = if (salaryObj != null) {
+                val min = (salaryObj.entries["min"] as? JsonValue.Num)?.value?.toLong()
+                val max = (salaryObj.entries["max"] as? JsonValue.Num)?.value?.toLong()
+                val currency = salaryObj.string("currency")?.takeIf { it.isNotBlank() } ?: "Kč"
+                val curLabel = if (currency.equals("CZK", ignoreCase = true)) "Kč" else currency
+                when {
+                    min != null && max != null && min > 0 && max > 0 -> "$min – $max $curLabel"
+                    min != null && min > 0 -> "od $min $curLabel"
+                    max != null && max > 0 -> "do $max $curLabel"
+                    else -> ""
+                }
+            } else ""
+
+            val validFrom = ad.string("validFrom")?.trim().orEmpty().take(10)
+            val teaser = ad.string("teaser")?.let { Jsoup.parse(it).text().replace(Regex("\\s+"), " ").trim() }.orEmpty()
+            val snippet = teaser.ifBlank { listOf(companyName, location, salaryText).filter { it.isNotBlank() }.joinToString(" · ") }.take(400)
+
+            out += ParsedJobListing(
+                id = PortalHtmlParser.stableId(sourceId, url, title, companyName),
+                portalId = portal,
+                title = title,
+                company = companyName,
+                location = location,
+                salaryText = salaryText,
+                url = PortalHtmlParser.normalizeUrl(url),
+                snippet = snippet,
+                publishedText = validFrom,
+                sourceId = sourceId,
+                isDirectEmployerHint = true,
+                extractedByTier = ParseTier.TIER1_STRUCTURED
+            )
+        }
+        return out
+    }
+
+    /**
+     * Oracle Cloud HCM Recruiting REST API (e.g. Honeywell ČR):
+     * GET https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?...
+     */
+    fun parseOracleOrcJson(
+        sourceId: String,
+        json: String,
+        careersBaseUrl: String,
+        companyName: String,
+        countryFilter: String? = "Czech",
+        portal: PortalId = PortalId.JOBS_CZ
+    ): List<ParsedJobListing> {
+        val root = SimpleJson.parseObjectOrNull(json) ?: return emptyList()
+        val firstItem = root.arr("items")?.items?.firstOrNull() as? JsonValue.Obj ?: return emptyList()
+        val reqs = firstItem.arr("requisitionList") ?: return emptyList()
+
+        val cleanBase = careersBaseUrl.trimEnd('/')
+        val out = mutableListOf<ParsedJobListing>()
+        for (item in reqs.items) {
+            val obj = item as? JsonValue.Obj ?: continue
+            val reqId = obj.string("Id")?.trim().orEmpty()
+            val title = obj.string("Title")?.trim().orEmpty()
+            if (title.length < 3) continue
+
+            val primaryLoc = obj.string("PrimaryLocation")?.trim().orEmpty()
+            val countryCode = obj.string("PrimaryLocationCountry")?.trim().orEmpty()
+            if (!countryFilter.isNullOrBlank()) {
+                val combined = (primaryLoc + " " + countryCode).lowercase()
+                val tokens = countryFilter.lowercase().split("|").map { it.trim() }.filter { it.isNotBlank() }
+                val matches = tokens.any { combined.contains(it) } ||
+                    combined.contains("czech") || combined.contains("česk") ||
+                    combined.contains("prague") || combined.contains("praha") ||
+                    combined.contains("brno") || combined.contains("ostrava") ||
+                    countryCode.equals("CZ", ignoreCase = true)
+                if (!matches) continue
+            }
+
+            val url = if (reqId.isNotBlank()) {
+                val jobBase = cleanBase.removeSuffix("/jobs")
+                "$jobBase/job/$reqId"
+            } else cleanBase
+            val postedDate = obj.string("PostedDate")?.trim().orEmpty()
+            val desc = obj.string("ShortDescriptionStr")?.let { Jsoup.parse(it).text().replace(Regex("\\s+"), " ").trim() }.orEmpty()
+
+            out += ParsedJobListing(
+                id = PortalHtmlParser.stableId(sourceId, url, title, companyName),
+                portalId = portal,
+                title = title,
+                company = companyName,
+                location = primaryLoc,
+                salaryText = "",
+                url = PortalHtmlParser.normalizeUrl(url),
+                snippet = desc.ifBlank { listOf(companyName, primaryLoc).filter { it.isNotBlank() }.joinToString(" · ") }.take(400),
+                publishedText = postedDate,
+                sourceId = sourceId,
+                isDirectEmployerHint = true,
+                extractedByTier = ParseTier.TIER1_STRUCTURED
+            )
+        }
+        return out
+    }
+
     fun isValidEmptyJsonFeed(adapterType: String, rawBody: String): Boolean {
         val root = SimpleJson.parseObjectOrNull(rawBody) ?: return false
         return when (adapterType) {
             "ashby" -> root.arr("jobs") != null
             "smartrecruiters" -> root.arr("content") != null
             "workday" -> root.arr("jobPostings") != null
+            "teamio_career_pages" -> root.obj("data")?.obj("widget")?.obj("jobAdList") != null
+            "oracle_orc" -> root.arr("items") != null
             else -> false
         }
     }

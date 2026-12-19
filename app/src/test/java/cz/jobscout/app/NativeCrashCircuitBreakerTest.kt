@@ -5,6 +5,7 @@ import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiInferenceRouter
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.InMemoryNativeCrashStore
+import cz.jobscout.app.domain.ai.LiteRtInitPolicy
 import cz.jobscout.app.domain.ai.LiteRtPhase
 import cz.jobscout.app.domain.ai.NativeCrashCircuitBreaker
 import cz.jobscout.app.domain.ai.TextInferenceBackend
@@ -214,5 +215,42 @@ class NativeCrashCircuitBreakerTest {
         val afterReset = run2.snapshotDiagnostics()
         assertFalse(afterReset.breakerTripped)
         assertTrue(afterReset.attemptLog.any { it.contains("resetována") })
+    }
+
+    @Test
+    fun appUpdateTimeChangeAutoResetsTrippedAndInFlightCrashGuard() {
+        val store = InMemoryNativeCrashStore()
+        val oldApk = NativeCrashCircuitBreaker(store, "litertlm-0.21.0", appUpdateTimeMs = 1_700_000_000_000L)
+        val oldSig = oldApk.modelSignature("gemma-4-E2B-it.litertlm", 2_481_831_936L, 1_797_628_737_227L)
+
+        // Simulate APK install killing an in-flight native send_message call
+        oldApk.beginNativeCall(
+            modelKey = oldSig,
+            phase = LiteRtPhase.SEND_MESSAGE,
+            backendLabel = "GPU (cache)"
+        )
+        assertTrue(oldApk.isTripped(oldSig))
+
+        // After installing a newer APK, PackageInfo.lastUpdateTime changes -> crash guard auto-resets
+        val newApk = NativeCrashCircuitBreaker(store, "litertlm-0.21.0", appUpdateTimeMs = 1_700_000_500_000L)
+        val newSig = newApk.modelSignature("gemma-4-E2B-it.litertlm", 2_481_831_936L, 1_797_628_737_227L)
+        assertFalse("New APK update timestamp must produce a fresh signature", oldSig == newSig)
+        assertFalse("Installing a new APK must automatically clear the old crash guard", newApk.isTripped(newSig))
+    }
+
+    @Test
+    fun chooseMaxNumTokensForAvailableRamMbScalesAcrossAllThreeTiers() {
+        // Tier 1: < 3.0 GB (< 3072 MB) -> 2048
+        assertEquals(2048, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(1500L))
+        assertEquals(2048, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(3071L))
+        // Tier 2: 3.0 GB .. 4.5 GB (3072..4607 MB) -> 2560
+        assertEquals(2560, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(3072L))
+        assertEquals(2560, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(3800L))
+        assertEquals(2560, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(4607L))
+        // Tier 3: >= 4.5 GB (>= 4608 MB) -> 4096
+        assertEquals(4096, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(4608L))
+        assertEquals(4096, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(8192L))
+        // Unknown RAM fallback -> 2560
+        assertEquals(2560, LiteRtInitPolicy.chooseMaxNumTokensForAvailableRamMb(null))
     }
 }
