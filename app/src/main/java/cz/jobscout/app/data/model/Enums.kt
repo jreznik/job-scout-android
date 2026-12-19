@@ -272,3 +272,80 @@ enum class ApplicationStatus(
             entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) } ?: NEW
     }
 }
+
+enum class ProcessStage(
+    val id: String,
+    val labelCz: String,
+    val isClosed: Boolean = false,
+    val isCelebratory: Boolean = false
+) {
+    INTERESTED("INTERESTED", "Zajímá mě"),
+    CV_SENT("CV_SENT", "Posláno CV"),
+    INTERVIEW("INTERVIEW", "Pohovor"),
+    OFFER("OFFER", "Nabídka"),
+    ACCEPTED("ACCEPTED", "Přijetí", isCelebratory = true),
+    CONTRACT_SIGNED("CONTRACT_SIGNED", "Smlouva podepsána", isCelebratory = true),
+    STARTED("STARTED", "Nástup", isCelebratory = true),
+    CLOSED_REJECTED("CLOSED_REJECTED", "Nevyšlo", isClosed = true),
+    CLOSED_WITHDRAWN("CLOSED_WITHDRAWN", "Staženo", isClosed = true);
+
+    companion object {
+        fun fromId(id: String?): ProcessStage =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) }
+                ?: INTERESTED
+
+        fun fromLegacyApplicationStatus(status: String?): ProcessStage = when (status?.uppercase()) {
+            "APPLIED" -> CV_SENT
+            "INTERVIEW" -> INTERVIEW
+            "REJECTED" -> CLOSED_REJECTED
+            else -> INTERESTED
+        }
+    }
+}
+
+enum class InterviewFormat(
+    val id: String,
+    val labelCz: String
+) {
+    ONLINE("ONLINE", "Online"),
+    IN_PERSON("IN_PERSON", "Osobně"),
+    PHONE("PHONE", "Telefon");
+
+    companion object {
+        fun fromId(id: String?): InterviewFormat =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) }
+                ?: ONLINE
+    }
+}
+
+enum class ProcessFilter(val labelCz: String) {
+    ACTIVE("Aktivní"),
+    INTERESTED("Zajímá mě"),
+    CV_SENT("Posláno CV"),
+    INTERVIEW("Pohovor"),
+    OFFER("Nabídka"),
+    SUCCESS("Přijetí"),
+    CLOSED("Uzavřeno")
+}
+
+enum class ProcessSortOption(val labelCz: String) {
+    NEXT_EVENT("Nejbližší termín"),
+    UPDATED_DESC("Naposledy upraveno"),
+    CV_SENT_DESC("Datum poslání CV"),
+    SALARY_DESC("Mzda")
+}
+
+enum class ThemeMode(
+    val id: String,
+    val labelCz: String
+) {
+    SYSTEM("SYSTEM", "Podle systému"),
+    LIGHT("LIGHT", "Světlý"),
+    DARK("DARK", "Tmavý");
+
+    companion object {
+        fun fromId(id: String?): ThemeMode =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) }
+                ?: SYSTEM
+    }
+}

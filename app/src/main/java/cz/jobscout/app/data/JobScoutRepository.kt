@@ -6,6 +6,8 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import cz.jobscout.app.data.db.AppDatabase
 import cz.jobscout.app.data.db.DataUsageEntity
+import cz.jobscout.app.data.db.InterviewRoundEntity
+import cz.jobscout.app.data.db.JobApplicationEntity
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.PortalStateEntity
@@ -13,6 +15,8 @@ import cz.jobscout.app.data.db.SettingsEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.ApplicationStatus
+import cz.jobscout.app.data.model.InterviewFormat
+import cz.jobscout.app.data.model.ProcessStage
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.ProfileState
@@ -61,9 +65,12 @@ import cz.jobscout.app.domain.packs.AndroidPackAssetProvider
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.domain.packs.PortalPackRepository
 import cz.jobscout.app.domain.packs.PortalsPack
+import cz.jobscout.app.domain.process.ProcessItem
+import cz.jobscout.app.domain.process.ProcessTrackerEngine
 import cz.jobscout.app.domain.scoring.JobScoringEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +112,8 @@ class JobScoutRepository(context: Context) {
     private val dataUsageDao = db.dataUsageDao()
     private val pendingFixDao = db.pendingParserFixDao()
     private val settingsDao = db.settingsDao()
+    private val applicationDao = db.jobApplicationDao()
+    private val interviewRoundDao = db.interviewRoundDao()
 
     val packRepository = PortalPackRepository(
         assetProvider = AndroidPackAssetProvider(appContext),
@@ -316,6 +325,23 @@ class JobScoutRepository(context: Context) {
         jobDao.observeFavorites().map { rows ->
             JobDeduplicator.deduplicateFavorites(filterOutNonJobPromo(rows))
         }
+
+    fun observeProcessItems(): Flow<List<ProcessItem>> = combine(
+        jobDao.observeProcessJobs(),
+        applicationDao.observeAll(),
+        interviewRoundDao.observeAll()
+    ) { jobs, apps, rounds ->
+        val jobsById = filterOutNonJobPromo(jobs).associateBy { it.id }
+        val roundsByJobId = rounds.groupBy { it.jobId }
+        apps.mapNotNull { app ->
+            val job = jobsById[app.jobId] ?: return@mapNotNull null
+            ProcessItem(
+                job = job,
+                application = app,
+                rounds = roundsByJobId[app.jobId].orEmpty()
+            )
+        }
+    }
     fun observePortals(): Flow<List<PortalStateEntity>> = portalDao.observeAll()
     fun observeDataUsage(): Flow<List<DataUsageEntity>> = dataUsageDao.observeAll()
     fun observeAiProvenance() = jobDao.observeAiProvenance()
@@ -442,6 +468,28 @@ class JobScoutRepository(context: Context) {
         setFavoriteInternal(item, !item.isFavorite)
     }
 
+    /**
+     * One-tap ❤️ action from *Nabídky* / *Detail inzerátu*.
+     * - If the job is not yet in *V procesu*, adds it in stage [ProcessStage.INTERESTED] and returns true.
+     * - If it is in *V procesu* with no rounds/notes/further progress, removes it cleanly and returns true.
+     * - If it already has interview rounds, notes, contact info, or progressed beyond INTERESTED,
+     *   returns false WITHOUT deleting anything so the UI can open its process detail safely.
+     */
+    suspend fun toggleInterestFromFeed(id: String): Boolean {
+        val item = jobDao.getById(id) ?: return true
+        val existingApp = applicationDao.getByJobId(item.id)
+        if (existingApp == null && !item.isFavorite) {
+            setFavoriteInternal(item, true)
+            return true
+        }
+        val rounds = interviewRoundDao.getForJobSync(item.id)
+        if (ProcessTrackerEngine.canUnheartSilently(existingApp, rounds)) {
+            removeFromProcess(item.id)
+            return true
+        }
+        return false
+    }
+
     suspend fun setFavorite(id: String, fav: Boolean) {
         val item = jobDao.getById(id)
         if (item == null) {
@@ -452,26 +500,189 @@ class JobScoutRepository(context: Context) {
     }
 
     private suspend fun setFavoriteInternal(item: JobListingEntity, fav: Boolean) {
+        val now = System.currentTimeMillis()
         val groupKey = item.dedupGroupKey.trim()
-        if (groupKey.isEmpty()) {
-            jobDao.setFavorite(item.id, fav)
-            return
-        }
-        val groupRows = jobDao.getByDedupGroup(groupKey)
-        if (groupRows.size <= 1) {
-            jobDao.setFavorite(item.id, fav)
-            return
-        }
+        val groupRows = if (groupKey.isNotEmpty()) jobDao.getByDedupGroup(groupKey) else listOf(item)
         db.withTransaction {
             if (fav) {
-                val merged = JobDeduplicator.mergeGroup(groupRows).copy(isFavorite = true)
-                val obsoleteIds = groupRows.map { it.id }.filter { it != merged.id }
-                if (obsoleteIds.isNotEmpty()) {
-                    jobDao.deleteByIds(obsoleteIds)
+                val target = if (groupRows.size > 1) {
+                    val merged = JobDeduplicator.mergeGroup(groupRows).copy(isFavorite = true)
+                    val obsoleteIds = groupRows.map { it.id }.filter { it != merged.id }
+                    if (obsoleteIds.isNotEmpty()) {
+                        val existingApps = applicationDao.getByJobIds(groupRows.map { it.id })
+                        val bestApp = existingApps.firstOrNull { it.jobId == merged.id } ?: existingApps.firstOrNull()
+                        interviewRoundDao.reassignJobIds(obsoleteIds, merged.id)
+                        applicationDao.deleteByJobIds(obsoleteIds)
+                        if (bestApp != null && bestApp.jobId != merged.id) {
+                            applicationDao.upsert(bestApp.copy(jobId = merged.id, updatedAtEpochMs = now))
+                        }
+                        jobDao.deleteByIds(obsoleteIds)
+                    }
+                    jobDao.upsert(merged)
+                    merged
+                } else {
+                    jobDao.setFavorite(item.id, true)
+                    item.copy(isFavorite = true)
                 }
-                jobDao.upsert(merged)
+                if (applicationDao.getByJobId(target.id) == null) {
+                    applicationDao.upsert(
+                        JobApplicationEntity(
+                            jobId = target.id,
+                            stage = ProcessStage.INTERESTED.id,
+                            updatedAtEpochMs = now,
+                            notes = target.userNote
+                        )
+                    )
+                }
             } else {
-                jobDao.setFavoriteByGroup(groupKey, false)
+                val ids = groupRows.map { it.id }.ifEmpty { listOf(item.id) }
+                if (groupKey.isNotEmpty()) {
+                    jobDao.setFavoriteByGroup(groupKey, false)
+                    jobDao.updateApplicationStatusByGroup(groupKey, ApplicationStatus.NEW.id)
+                } else {
+                    jobDao.setFavorite(item.id, false)
+                    jobDao.updateApplicationStatus(item.id, ApplicationStatus.NEW.id)
+                }
+                interviewRoundDao.deleteForJobs(ids)
+                applicationDao.deleteByJobIds(ids)
+            }
+        }
+    }
+
+    suspend fun removeFromProcess(jobId: String) {
+        val item = jobDao.getById(jobId)
+        if (item != null) {
+            setFavoriteInternal(item, false)
+        } else {
+            db.withTransaction {
+                interviewRoundDao.deleteForJob(jobId)
+                applicationDao.deleteByJobId(jobId)
+                jobDao.setFavorite(jobId, false)
+                jobDao.updateApplicationStatus(jobId, ApplicationStatus.NEW.id)
+            }
+        }
+    }
+
+    suspend fun updateProcessStage(jobId: String, stage: ProcessStage) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val current = applicationDao.getByJobId(jobId) ?: JobApplicationEntity(
+                jobId = jobId,
+                stage = ProcessStage.INTERESTED.id,
+                updatedAtEpochMs = now
+            )
+            val updated = ProcessTrackerEngine.transitionStage(current, stage, now)
+            applicationDao.upsert(updated)
+            jobDao.setFavorite(jobId, true)
+            val legacy = when (stage) {
+                ProcessStage.INTERESTED -> ApplicationStatus.SAVED
+                ProcessStage.CV_SENT -> ApplicationStatus.APPLIED
+                ProcessStage.INTERVIEW, ProcessStage.OFFER, ProcessStage.ACCEPTED, ProcessStage.CONTRACT_SIGNED, ProcessStage.STARTED -> ApplicationStatus.INTERVIEW
+                ProcessStage.CLOSED_REJECTED, ProcessStage.CLOSED_WITHDRAWN -> ApplicationStatus.REJECTED
+            }
+            jobDao.updateApplicationStatus(jobId, legacy.id)
+        }
+    }
+
+    suspend fun updateCvSentDate(jobId: String, epochMs: Long?) {
+        val now = System.currentTimeMillis()
+        val current = applicationDao.getByJobId(jobId) ?: return
+        applicationDao.upsert(current.copy(cvSentAtEpochMs = epochMs, updatedAtEpochMs = now))
+    }
+
+    suspend fun updateStartDate(jobId: String, epochMs: Long?) {
+        val now = System.currentTimeMillis()
+        val current = applicationDao.getByJobId(jobId) ?: return
+        applicationDao.upsert(current.copy(startDateEpochMs = epochMs, updatedAtEpochMs = now))
+    }
+
+    suspend fun updateProcessDetails(
+        jobId: String,
+        contactName: String,
+        contactEmail: String,
+        contactPhone: String,
+        expectedSalary: String,
+        notes: String
+    ) {
+        val now = System.currentTimeMillis()
+        val current = applicationDao.getByJobId(jobId) ?: JobApplicationEntity(jobId = jobId, updatedAtEpochMs = now)
+        applicationDao.upsert(
+            current.copy(
+                contactName = contactName.trim(),
+                contactEmail = contactEmail.trim(),
+                contactPhone = contactPhone.trim(),
+                expectedSalary = expectedSalary.trim(),
+                notes = notes,
+                updatedAtEpochMs = now
+            )
+        )
+        jobDao.updateNote(jobId, notes)
+    }
+
+    suspend fun addInterviewRound(
+        jobId: String,
+        label: String,
+        scheduledAtEpochMs: Long?,
+        format: InterviewFormat,
+        note: String
+    ): Long {
+        val now = System.currentTimeMillis()
+        var insertedId = 0L
+        db.withTransaction {
+            val existingRounds = interviewRoundDao.getForJobSync(jobId)
+            val nextNumber = (existingRounds.maxOfOrNull { it.roundNumber } ?: 0) + 1
+            val effectiveLabel = label.trim().ifBlank { "$nextNumber. kolo" }
+            insertedId = interviewRoundDao.insert(
+                InterviewRoundEntity(
+                    jobId = jobId,
+                    roundNumber = nextNumber,
+                    label = effectiveLabel,
+                    scheduledAtEpochMs = scheduledAtEpochMs,
+                    format = format.id,
+                    note = note.trim(),
+                    completed = false
+                )
+            )
+            val current = applicationDao.getByJobId(jobId)
+            if (current != null) {
+                val stage = ProcessStage.fromId(current.stage)
+                val nextStage = if (stage == ProcessStage.INTERESTED || stage == ProcessStage.CV_SENT) {
+                    ProcessStage.INTERVIEW
+                } else stage
+                applicationDao.upsert(current.copy(stage = nextStage.id, updatedAtEpochMs = now))
+            }
+        }
+        return insertedId
+    }
+
+    suspend fun updateInterviewRound(round: InterviewRoundEntity) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            interviewRoundDao.update(round)
+            applicationDao.getByJobId(round.jobId)?.let {
+                applicationDao.upsert(it.copy(updatedAtEpochMs = now))
+            }
+        }
+    }
+
+    suspend fun toggleInterviewRoundCompleted(roundId: Long) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val existing = interviewRoundDao.getById(roundId) ?: return@withTransaction
+            interviewRoundDao.update(existing.copy(completed = !existing.completed))
+            applicationDao.getByJobId(existing.jobId)?.let {
+                applicationDao.upsert(it.copy(updatedAtEpochMs = now))
+            }
+        }
+    }
+
+    suspend fun deleteInterviewRound(roundId: Long) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val existing = interviewRoundDao.getById(roundId) ?: return@withTransaction
+            interviewRoundDao.deleteById(roundId)
+            applicationDao.getByJobId(existing.jobId)?.let {
+                applicationDao.upsert(it.copy(updatedAtEpochMs = now))
             }
         }
     }
@@ -840,6 +1051,9 @@ class JobScoutRepository(context: Context) {
 
     suspend fun parseNaturalLanguageProfile(prompt: String): NaturalLanguageProfilePreview =
         AiTaskExecutors.parseNaturalLanguageProfile(prompt, aiInferenceRouter)
+
+    suspend fun suggestSearchSynonyms(query: String, existingSynonyms: List<String>): AiTaskExecutors.AiSynonymResult =
+        AiTaskExecutors.suggestSearchSynonyms(query, existingSynonyms, aiInferenceRouter)
 
     suspend fun updateApplicationStatus(id: String, status: ApplicationStatus) {
         val item = jobDao.getById(id)

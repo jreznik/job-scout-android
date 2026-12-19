@@ -14,9 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SourceHealthEntity::class,
         DataUsageEntity::class,
         PendingParserFixEntity::class,
-        SettingsEntity::class
+        SettingsEntity::class,
+        JobApplicationEntity::class,
+        InterviewRoundEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,6 +28,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dataUsageDao(): DataUsageDao
     abstract fun pendingParserFixDao(): PendingParserFixDao
     abstract fun settingsDao(): SettingsDao
+    abstract fun jobApplicationDao(): JobApplicationDao
+    abstract fun interviewRoundDao(): InterviewRoundDao
 
     companion object {
         @Volatile
@@ -129,6 +133,71 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6_SQL: List<String> = listOf(
+            """
+            CREATE TABLE IF NOT EXISTS job_applications (
+                jobId TEXT NOT NULL PRIMARY KEY,
+                stage TEXT NOT NULL DEFAULT 'INTERESTED',
+                cvSentAtEpochMs INTEGER,
+                startDateEpochMs INTEGER,
+                updatedAtEpochMs INTEGER NOT NULL DEFAULT 0,
+                contactName TEXT NOT NULL DEFAULT '',
+                contactEmail TEXT NOT NULL DEFAULT '',
+                contactPhone TEXT NOT NULL DEFAULT '',
+                expectedSalary TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT ''
+            )
+            """.trimIndent(),
+            """
+            CREATE TABLE IF NOT EXISTS interview_rounds (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                jobId TEXT NOT NULL,
+                roundNumber INTEGER NOT NULL DEFAULT 1,
+                label TEXT NOT NULL DEFAULT '1. kolo',
+                scheduledAtEpochMs INTEGER,
+                format TEXT NOT NULL DEFAULT 'ONLINE',
+                note TEXT NOT NULL DEFAULT '',
+                completed INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+            "CREATE INDEX IF NOT EXISTS index_interview_rounds_jobId ON interview_rounds (jobId)",
+            """
+            INSERT OR IGNORE INTO job_applications (
+                jobId, stage, cvSentAtEpochMs, startDateEpochMs, updatedAtEpochMs,
+                contactName, contactEmail, contactPhone, expectedSalary, notes
+            )
+            SELECT
+                id,
+                CASE UPPER(applicationStatus)
+                    WHEN 'APPLIED' THEN 'CV_SENT'
+                    WHEN 'INTERVIEW' THEN 'INTERVIEW'
+                    WHEN 'REJECTED' THEN 'CLOSED_REJECTED'
+                    ELSE 'INTERESTED'
+                END,
+                CASE UPPER(applicationStatus)
+                    WHEN 'APPLIED' THEN fetchedAt
+                    WHEN 'INTERVIEW' THEN fetchedAt
+                    ELSE NULL
+                END,
+                NULL,
+                fetchedAt,
+                '',
+                '',
+                '',
+                '',
+                COALESCE(userNote, '')
+            FROM job_listings
+            WHERE isHidden = 0 AND (isFavorite = 1 OR UPPER(applicationStatus) != 'NEW')
+            """.trimIndent(),
+            "UPDATE job_listings SET isFavorite = 1 WHERE isHidden = 0 AND UPPER(applicationStatus) != 'NEW'"
+        )
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_5_6_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -136,7 +205,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "jobscout.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

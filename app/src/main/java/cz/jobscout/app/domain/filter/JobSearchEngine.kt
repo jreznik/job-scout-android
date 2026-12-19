@@ -5,17 +5,38 @@ import cz.jobscout.app.data.model.TextNorm
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 
 /**
- * Full-text diacritics-insensitive search, freshness classification, and Czech contract-type detection.
+ * Full-text diacritics-insensitive search (with optional offline/AI synonym expansion),
+ * freshness classification, and Czech contract-type detection.
  */
 object JobSearchEngine {
 
-    fun matchesQuery(job: JobListingEntity, rawQuery: String): Boolean {
-        val tokens = TextNorm.fold(rawQuery)
-            .split(Regex("""\s+"""))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        if (tokens.isEmpty()) return true
+    fun matchesQuery(job: JobListingEntity, rawQuery: String): Boolean =
+        matchesQuery(
+            job = job,
+            rawQuery = rawQuery,
+            includeSynonyms = false,
+            activeExtraTerms = emptySet(),
+            disabledOfflineSynonyms = emptySet()
+        )
 
+    fun matchesQuery(
+        job: JobListingEntity,
+        rawQuery: String,
+        includeSynonyms: Boolean,
+        activeExtraTerms: Set<String> = emptySet(),
+        disabledOfflineSynonyms: Set<String> = emptySet()
+    ): Boolean {
+        val expansion = JobSearchSynonyms.expandQuery(
+            rawQuery = rawQuery,
+            includeSynonyms = includeSynonyms,
+            activeExtraTerms = activeExtraTerms,
+            disabledOfflineSynonyms = disabledOfflineSynonyms
+        )
+        if (expansion.requiredGroups.isEmpty()) return true
+        return JobSearchSynonyms.matchesExpansion(buildSearchHaystack(job), expansion)
+    }
+
+    fun buildSearchHaystack(job: JobListingEntity): String {
         val sourceNames = buildString {
             append(JobDeduplicator.sourceDisplayName(job.portalId))
             val merged = JobDeduplicator.parseMergedSources(job.mergedSourcesJson)
@@ -23,8 +44,7 @@ object JobSearchEngine {
                 append(' ').append(s.sourceName)
             }
         }
-
-        val haystack = TextNorm.fold(
+        return JobSearchSynonyms.normalize(
             listOf(
                 job.title,
                 job.company,
@@ -37,8 +57,6 @@ object JobSearchEngine {
                 sourceNames
             ).joinToString(" ")
         )
-
-        return tokens.all { token -> haystack.contains(token) }
     }
 
     fun isFreshToday(job: JobListingEntity, nowMs: Long = System.currentTimeMillis()): Boolean {

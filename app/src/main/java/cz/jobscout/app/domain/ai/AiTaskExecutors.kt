@@ -427,10 +427,108 @@ object AiTaskExecutors {
         )
         return rules to res.engine
     }
+
+    data class AiSynonymResult(
+        val terms: List<String>,
+        val engine: AiEngine,
+        val modelId: String = "",
+        val errorCz: String? = null
+    )
+
+    /**
+     * Asks the active AI engine (local Gemma 4 or Cloud AI) for 5–8 short Czech/English
+     * alternative expressions used in job listings for the user's search query.
+     * Falls back cleanly without faking AI provenance when no model is ready.
+     */
+    suspend fun suggestSearchSynonyms(
+        rawQuery: String,
+        existingSynonyms: List<String>,
+        router: AiInferenceRouter
+    ): AiSynonymResult {
+        val cleanedQuery = rawQuery.trim()
+        if (cleanedQuery.length < 2) {
+            return AiSynonymResult(emptyList(), AiEngine.RULES, errorCz = "Zadej alespoň 2 znaky.")
+        }
+        val resolution = router.resolveActiveEngine()
+        if (!resolution.ready) {
+            return AiSynonymResult(
+                terms = emptyList(),
+                engine = AiEngine.RULES,
+                errorCz = resolution.statusNoteCz.ifBlank { "AI není k dispozici." }
+            )
+        }
+
+        val systemPrompt = "Jsi pomocník pro vyhledávání pracovních nabídek v Česku. " +
+            "Pro zadaný výraz najdi 5 až 8 krátkých českých nebo běžných anglických podobných výrazů, " +
+            "názvů pozic nebo benefitů, které firmy v inzerátech používají místo zadaného slova. " +
+            "Vrať POUZE platné JSON pole řetězců, např. [\"výraz 1\", \"výraz 2\"]. " +
+            "Bez dalšího textu, bez vysvětlování.\n" +
+            AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
+        val existingHint = if (existingSynonyms.isNotEmpty()) {
+            "\nUž zobrazené podobné výrazy (neopakuj je): " + existingSynonyms.take(12).joinToString(", ")
+        } else ""
+        val userPrompt = AiPromptGuard.wrapUntrusted("search_query", cleanedQuery, 120) + existingHint
+
+        return when (val res = router.complete(systemPrompt, userPrompt, maxTokens = 180)) {
+            is AiCompletionResult.Failure -> AiSynonymResult(
+                terms = emptyList(),
+                engine = AiEngine.RULES,
+                errorCz = SecretRedactor.redact(res.reasonCz)
+            )
+            is AiCompletionResult.Success -> {
+                val excluded = buildSet {
+                    add(cz.jobscout.app.domain.filter.JobSearchSynonyms.normalize(cleanedQuery))
+                    existingSynonyms.forEach { add(cz.jobscout.app.domain.filter.JobSearchSynonyms.normalize(it)) }
+                }
+                val parsed = AiJsonHelper.parseStringArray(res.text)
+                    .map { AiPromptGuard.sanitizeAiText(it, 48) }
+                    .filter { it.length in 2..48 }
+                    .filter { cz.jobscout.app.domain.filter.JobSearchSynonyms.normalize(it) !in excluded }
+                    .distinctBy { cz.jobscout.app.domain.filter.JobSearchSynonyms.normalize(it) }
+                    .take(8)
+                if (parsed.isEmpty()) {
+                    AiSynonymResult(
+                        terms = emptyList(),
+                        engine = res.engine,
+                        modelId = res.modelId,
+                        errorCz = "AI nenašla další vhodné podobné výrazy."
+                    )
+                } else {
+                    AiSynonymResult(
+                        terms = parsed,
+                        engine = res.engine,
+                        modelId = res.modelId
+                    )
+                }
+            }
+        }
+    }
 }
 
 internal object AiJsonHelper {
     private const val FENCE = "~~~"
+
+
+    fun parseStringArray(raw: String): List<String> {
+        val cleaned = stripCodeFence(raw)
+        val arrStart = cleaned.indexOf('[')
+        val arrEnd = cleaned.lastIndexOf(']')
+        if (arrStart >= 0 && arrEnd > arrStart) {
+            val parsed = runCatching {
+                JsonParser.parseString(cleaned.substring(arrStart, arrEnd + 1)).asJsonArray
+                    .mapNotNull { it.asStringOrNull()?.trim()?.takeIf { s -> s.isNotBlank() } }
+            }.getOrNull()
+            if (!parsed.isNullOrEmpty()) return parsed
+        }
+        val obj = extractJsonObject(cleaned)
+        if (obj != null) {
+            for (key in listOf("synonyms", "terms", "vyrazy", "items")) {
+                val list = obj.stringList(key)
+                if (list.isNotEmpty()) return list
+            }
+        }
+        return emptyList()
+    }
 
     fun extractJsonObject(raw: String): JsonObject? {
         val cleaned = stripCodeFence(raw)

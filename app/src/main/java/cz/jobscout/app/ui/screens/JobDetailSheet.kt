@@ -33,8 +33,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,7 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
-import cz.jobscout.app.data.model.ApplicationStatus
+import cz.jobscout.app.domain.process.ProcessItem
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
 import cz.jobscout.app.domain.ai.AiEngine
@@ -88,7 +86,8 @@ fun JobDetailSheet(
     onToggleFavorite: () -> Unit,
     onHide: () -> Unit,
     onBlacklistCompany: (String) -> Unit,
-    onUpdateApplicationStatus: (ApplicationStatus) -> Unit,
+    processItem: ProcessItem? = null,
+    onOpenProcessDetail: (() -> Unit)? = null,
     onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null,
     activeAiResolution: ActiveEngineResolution = ActiveEngineResolution(AiEngine.RULES, "", false, ""),
     onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null,
@@ -159,9 +158,6 @@ fun JobDetailSheet(
             .map { if (it.equals("Přímý zaměstnavatel", ignoreCase = true)) "Přímo od firmy" else it }
             .distinct()
     }
-    val appStatus = remember(currentJob.applicationStatus) {
-        ApplicationStatus.fromId(currentJob.applicationStatus)
-    }
     val fetchedLabel = remember(currentJob.fetchedAt, currentJob.publishedText) {
         formatCzechTimestamp(currentJob.fetchedAt, currentJob.publishedText)
     }
@@ -216,10 +212,11 @@ fun JobDetailSheet(
                     )
                 }
                 IconButton(onClick = onToggleFavorite) {
+                    val inProcess = processItem != null || currentJob.isFavorite
                     Icon(
-                        imageVector = if (currentJob.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (currentJob.isFavorite) "Odebrat z oblíbených" else "Přidat do oblíbených",
-                        tint = if (currentJob.isFavorite) Color(0xFFB45309) else ScoutColors.InkMuted
+                        imageVector = if (inProcess) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (inProcess) "V procesu" else "Zajímá mě",
+                        tint = if (inProcess) ScoutColors.ForestPrimary else ScoutColors.InkMuted
                     )
                 }
             }
@@ -253,15 +250,15 @@ fun JobDetailSheet(
                             text = "Home office",
                             bg = ScoutColors.ForestLight,
                             ink = ScoutColors.ForestDark,
-                            border = Color(0xFFC7E6D8)
+                            border = ScoutColors.ForestBorder
                         )
                     }
                     if (isFresh) {
                         BenefitBadge(
                             text = "Nové dnes",
-                            bg = Color(0xFFECFDF5),
-                            ink = Color(0xFF065F46),
-                            border = Color(0xFFA7F3D0)
+                            bg = ScoutColors.FreshBg,
+                            ink = ScoutColors.FreshInk,
+                            border = ScoutColors.FreshBorder
                         )
                     }
                     if (detectedContract.isNotBlank()) {
@@ -277,36 +274,37 @@ fun JobDetailSheet(
                             text = "Shoda " + currentJob.matchScore + " %",
                             bg = ScoutColors.ForestLight,
                             ink = ScoutColors.ForestDark,
-                            border = Color(0xFFC7E6D8)
+                            border = ScoutColors.ForestBorder
                         )
                     }
                 }
 
-                // 3. Application status tracker
-                HorizontalDivider(color = ScoutColors.CardBorder)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Stav",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ScoutColors.InkPrimary
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                // 3. Process link (replaces overlapping status selector)
+                if (processItem != null && onOpenProcessDetail != null) {
+                    val stageColors = ScoutColors.stageColors(processItem.stage)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = stageColors.bg,
+                        border = BorderStroke(1.dp, stageColors.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenProcessDetail() }
                     ) {
-                        ApplicationStatus.entries.forEach { status ->
-                            FilterChip(
-                                selected = appStatus == status,
-                                onClick = {
-                                    currentJob = currentJob.copy(applicationStatus = status.id)
-                                    onUpdateApplicationStatus(status)
-                                },
-                                label = { Text(status.labelCz) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ScoutColors.ForestLight,
-                                    selectedLabelColor = ScoutColors.ForestDark
-                                )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "V procesu: " + processItem.stageDisplayLabelCz,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = stageColors.ink
+                            )
+                            Text(
+                                text = "Otevřít správu →",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = stageColors.ink
                             )
                         }
                     }
@@ -404,7 +402,7 @@ fun JobDetailSheet(
                             Text(
                                 effectiveErrorNote,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF9A3412)
+                                color = ScoutColors.WarnInk
                             )
                         }
                         if (showDebugPanel) {

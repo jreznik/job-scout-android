@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cz.jobscout.app.JobScoutApp
 import cz.jobscout.app.data.db.DataUsageEntity
+import cz.jobscout.app.data.db.InterviewRoundEntity
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.PortalStateEntity
@@ -12,11 +13,14 @@ import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
 import cz.jobscout.app.data.model.ApplicationStatus
+import cz.jobscout.app.data.model.InterviewFormat
+import cz.jobscout.app.data.model.ProcessStage
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
+import cz.jobscout.app.domain.ai.AiTaskExecutors
 import cz.jobscout.app.domain.ai.AiCoreAvailabilityChecker
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
@@ -33,6 +37,7 @@ import cz.jobscout.app.domain.background.OemBackgroundGuide
 import cz.jobscout.app.domain.background.OemVendor
 import cz.jobscout.app.domain.network.DataUsageInterceptor
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
+import cz.jobscout.app.domain.process.ProcessItem
 import cz.jobscout.app.domain.scoring.JobScoringEngine
 import cz.jobscout.app.domain.security.SecretRedactor
 import cz.jobscout.app.server.LocalWifiServer
@@ -78,6 +83,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val favorites: StateFlow<List<JobListingEntity>> = repo.observeFavorites()
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val processItems: StateFlow<List<ProcessItem>> = repo.observeProcessItems()
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val processItemsByJobId: StateFlow<Map<String, ProcessItem>> = processItems
+        .map { list -> list.associateBy { it.job.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val portals: StateFlow<List<PortalStateEntity>> = repo.observePortals()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -277,6 +290,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleFavorite(id: String) = viewModelScope.launch { repo.toggleFavorite(id) }
+
+    suspend fun toggleInterestFromFeed(id: String): Boolean = repo.toggleInterestFromFeed(id)
+
+    fun updateProcessStage(jobId: String, stage: ProcessStage) = viewModelScope.launch {
+        repo.updateProcessStage(jobId, stage)
+    }
+
+    fun updateCvSentDate(jobId: String, epochMs: Long?) = viewModelScope.launch {
+        repo.updateCvSentDate(jobId, epochMs)
+    }
+
+    fun updateStartDate(jobId: String, epochMs: Long?) = viewModelScope.launch {
+        repo.updateStartDate(jobId, epochMs)
+    }
+
+    fun updateProcessDetails(
+        jobId: String,
+        contactName: String,
+        contactEmail: String,
+        contactPhone: String,
+        expectedSalary: String,
+        notes: String
+    ) = viewModelScope.launch {
+        repo.updateProcessDetails(jobId, contactName, contactEmail, contactPhone, expectedSalary, notes)
+    }
+
+    fun addInterviewRound(
+        jobId: String,
+        label: String,
+        scheduledAtEpochMs: Long?,
+        format: InterviewFormat,
+        note: String
+    ) = viewModelScope.launch {
+        repo.addInterviewRound(jobId, label, scheduledAtEpochMs, format, note)
+    }
+
+    fun updateInterviewRound(round: InterviewRoundEntity) = viewModelScope.launch {
+        repo.updateInterviewRound(round)
+    }
+
+    fun toggleInterviewRoundCompleted(roundId: Long) = viewModelScope.launch {
+        repo.toggleInterviewRoundCompleted(roundId)
+    }
+
+    fun deleteInterviewRound(roundId: Long) = viewModelScope.launch {
+        repo.deleteInterviewRound(roundId)
+    }
+
+    fun removeFromProcess(jobId: String) = viewModelScope.launch {
+        repo.removeFromProcess(jobId)
+    }
+
+    suspend fun suggestSearchSynonyms(query: String, existingSynonyms: List<String>): AiTaskExecutors.AiSynonymResult =
+        repo.suggestSearchSynonyms(query, existingSynonyms)
     fun updateNote(id: String, note: String) = viewModelScope.launch { repo.updateNote(id, note) }
     fun hideJob(id: String) = viewModelScope.launch { repo.hideJob(id) }
     fun blacklistCompany(company: String) = viewModelScope.launch {

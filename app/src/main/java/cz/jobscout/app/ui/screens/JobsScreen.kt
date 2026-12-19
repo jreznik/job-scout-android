@@ -56,6 +56,8 @@ import cz.jobscout.app.domain.background.NextCheckSchedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -75,7 +77,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,13 +91,13 @@ import androidx.compose.ui.unit.dp
 import cz.jobscout.app.data.db.JobListingEntity
 import cz.jobscout.app.data.db.PortalStateEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
-import cz.jobscout.app.data.model.ApplicationStatus
 import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.JobSortOption
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.data.model.SearchProfile
 import cz.jobscout.app.domain.ai.ActiveEngineResolution
+import cz.jobscout.app.domain.ai.AiTaskExecutors
 import cz.jobscout.app.domain.ai.AiEngine
 import cz.jobscout.app.domain.ai.AiProvenance
 import cz.jobscout.app.domain.ai.HrJargonReport
@@ -101,6 +105,9 @@ import cz.jobscout.app.domain.ai.LocalAiDiagnostics
 import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.domain.dedup.JobDeduplicator
 import cz.jobscout.app.domain.filter.JobSearchEngine
+import cz.jobscout.app.domain.filter.JobSearchSynonyms
+import cz.jobscout.app.domain.process.ProcessItem
+import kotlinx.coroutines.launch
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.ui.ExternalBrowserHelper
 import cz.jobscout.app.ui.PortalWebViewActivity
@@ -137,7 +144,9 @@ fun JobsScreen(
     onExplainJobWithAi: (suspend (JobListingEntity) -> HrJargonReport)? = null,
     localAiDiagnostics: LocalAiDiagnostics = LocalAiDiagnostics(),
     onResetLocalGemmaCrashGuard: () -> Unit = {},
-    onUpdateApplicationStatus: (String, ApplicationStatus) -> Unit = { _, _ -> },
+    processItemsByJobId: Map<String, ProcessItem> = emptyMap(),
+    onOpenProcessDetail: (String) -> Unit = {},
+    onSuggestSynonymsWithAi: (suspend (String, List<String>) -> AiTaskExecutors.AiSynonymResult)? = null,
     onFetchFullDescription: (suspend (JobListingEntity, Boolean) -> JobListingEntity)? = null,
     getVerificationUrl: (String) -> String? = { id -> PortalId.fromId(id)?.let { it.searchUrls.firstOrNull() ?: it.loginUrl } },
     onVerificationCompleted: (String) -> Unit = { onRetrySource(it) },
@@ -173,6 +182,24 @@ fun JobsScreen(
         }
     }
     var query by remember { mutableStateOf("") }
+    var includeSynonyms by remember { mutableStateOf(true) }
+    var disabledOfflineSynonyms by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var aiSuggestedSynonyms by remember { mutableStateOf<List<String>>(emptyList()) }
+    var enabledAiSynonyms by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isLoadingAiSynonyms by remember { mutableStateOf(false) }
+    var aiSynonymError by remember { mutableStateOf<String?>(null) }
+    val searchScope = rememberCoroutineScope()
+
+    LaunchedEffect(query) {
+        disabledOfflineSynonyms = emptySet()
+        aiSuggestedSynonyms = emptyList()
+        enabledAiSynonyms = emptySet()
+        aiSynonymError = null
+    }
+
+    val offlineSynonyms = remember(query) {
+        if (query.trim().length >= 2) JobSearchSynonyms.findOfflineSynonyms(query) else emptyList()
+    }
     var onlyHomeOffice by remember { mutableStateOf(false) }
     var onlyFreshToday by remember { mutableStateOf(false) }
     var detailJobId by remember { mutableStateOf<String?>(null) }
@@ -237,8 +264,10 @@ fun JobsScreen(
                 onBlacklistCompany(company)
                 detailJobId = null
             },
-            onUpdateApplicationStatus = { status ->
-                onUpdateApplicationStatus(selected.id, status)
+            processItem = processItemsByJobId[selected.id],
+            onOpenProcessDetail = {
+                detailJobId = null
+                onOpenProcessDetail(selected.id)
             },
             onFetchFullDescription = onFetchFullDescription,
             activeAiResolution = activeAiResolution,
@@ -252,11 +281,17 @@ fun JobsScreen(
         jobs.count { JobSearchEngine.isFreshToday(it) }
     }
 
-    val filtered = remember(jobs, query, onlyHomeOffice, onlyFreshToday) {
+    val filtered = remember(jobs, query, onlyHomeOffice, onlyFreshToday, includeSynonyms, disabledOfflineSynonyms, enabledAiSynonyms) {
         jobs.filter { job ->
             if (onlyHomeOffice && !job.hasHomeOffice) return@filter false
             if (onlyFreshToday && !JobSearchEngine.isFreshToday(job)) return@filter false
-            JobSearchEngine.matchesQuery(job, query)
+            JobSearchEngine.matchesQuery(
+                job = job,
+                rawQuery = query,
+                includeSynonyms = includeSynonyms,
+                activeExtraTerms = enabledAiSynonyms,
+                disabledOfflineSynonyms = disabledOfflineSynonyms
+            )
         }
     }
 
@@ -401,7 +436,7 @@ fun JobsScreen(
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = ScoutColors.ForestLight,
-                    border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
+                    border = BorderStroke(1.dp, ScoutColors.ForestBorder),
                     modifier = Modifier
                         .weight(1f)
                         .clickable { showSearchesSheet = true }
@@ -490,7 +525,7 @@ fun JobsScreen(
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = ScoutColors.ForestLight,
-                    border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
+                    border = BorderStroke(1.dp, ScoutColors.ForestBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -521,7 +556,7 @@ fun JobsScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Hledat pozici, firmu…") },
+                    placeholder = { Text("Hledat v nabídkách…") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -536,10 +571,129 @@ fun JobsScreen(
                         focusedContainerColor = ScoutColors.CardSurface,
                         unfocusedContainerColor = ScoutColors.CardSurface,
                         focusedBorderColor = ScoutColors.ForestPrimary,
-                        unfocusedBorderColor = ScoutColors.CardBorder
+                        unfocusedBorderColor = ScoutColors.Outline
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (query.trim().length >= 2) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = includeSynonyms,
+                            onClick = { includeSynonyms = !includeSynonyms },
+                            label = { Text("I podobné výrazy") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ScoutColors.ForestLight,
+                                selectedLabelColor = ScoutColors.ForestDark
+                            )
+                        )
+                        if (activeAiResolution.ready && onSuggestSynonymsWithAi != null) {
+                            AssistChip(
+                                onClick = {
+                                    if (!isLoadingAiSynonyms) {
+                                        isLoadingAiSynonyms = true
+                                        aiSynonymError = null
+                                        val currentQ = query
+                                        val existing = offlineSynonyms + aiSuggestedSynonyms
+                                        searchScope.launch {
+                                            try {
+                                                val res = onSuggestSynonymsWithAi(currentQ, existing)
+                                                if (query == currentQ) {
+                                                    if (res.terms.isNotEmpty()) {
+                                                        val merged = (aiSuggestedSynonyms + res.terms).distinct()
+                                                        aiSuggestedSynonyms = merged
+                                                        enabledAiSynonyms = enabledAiSynonyms + res.terms
+                                                    } else {
+                                                        aiSynonymError = res.errorCz
+                                                    }
+                                                }
+                                            } catch (_: Throwable) {
+                                                if (query == currentQ) {
+                                                    aiSynonymError = "Rozšíření pomocí AI se teď nepovedlo."
+                                                }
+                                            } finally {
+                                                isLoadingAiSynonyms = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isLoadingAiSynonyms,
+                                label = {
+                                    if (isLoadingAiSynonyms) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Hledám podobné výrazy…")
+                                        }
+                                    } else {
+                                        Text("✦ Najít podobné výrazy pomocí AI")
+                                    }
+                                },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = AiBadgeColors.Bg,
+                                    labelColor = AiBadgeColors.Ink
+                                ),
+                                border = BorderStroke(1.dp, AiBadgeColors.Border)
+                            )
+                        }
+                    }
+
+                    if ((includeSynonyms && offlineSynonyms.isNotEmpty()) || aiSuggestedSynonyms.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (includeSynonyms) {
+                                offlineSynonyms.forEach { term ->
+                                    val active = term !in disabledOfflineSynonyms
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = {
+                                            disabledOfflineSynonyms = if (active) {
+                                                disabledOfflineSynonyms + term
+                                            } else {
+                                                disabledOfflineSynonyms - term
+                                            }
+                                        },
+                                        label = { Text(term, style = MaterialTheme.typography.labelMedium) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ScoutColors.ForestLight,
+                                            selectedLabelColor = ScoutColors.ForestDark
+                                        )
+                                    )
+                                }
+                            }
+                            aiSuggestedSynonyms.forEach { term ->
+                                val active = term in enabledAiSynonyms
+                                FilterChip(
+                                    selected = active,
+                                    onClick = {
+                                        enabledAiSynonyms = if (active) {
+                                            enabledAiSynonyms - term
+                                        } else {
+                                            enabledAiSynonyms + term
+                                        }
+                                    },
+                                    label = { Text("✦ " + term, style = MaterialTheme.typography.labelMedium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = AiBadgeColors.Bg,
+                                        selectedLabelColor = AiBadgeColors.Ink
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    aiSynonymError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ScoutColors.InkMuted
+                        )
+                    }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = onlyHomeOffice,
@@ -592,7 +746,7 @@ fun JobsScreen(
                     ) {
                         Text("Zatím žádné odpovídající nabídky", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Přihlas se v záložce Portály na své účty (např. Jobs.cz a Prace.cz), potáhni obrazovku dolů nebo klepni na tlačítko níže. Filtry si můžeš kdykoli upravit přes tlačítko Upravit.",
+                            "Přihlas se v záložce Zdroje na své účty (např. Jobs.cz a Prace.cz), potáhni obrazovku dolů nebo klepni na tlačítko níže. Filtry si můžeš kdykoli upravit přes tlačítko Upravit.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ScoutColors.InkMuted
                         )
@@ -602,13 +756,13 @@ fun JobsScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ScoutColors.ForestPrimary,
-                                contentColor = Color.White
+                                contentColor = ScoutColors.OnForestPrimary
                             )
                         ) {
                             if (isChecking) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
-                                    color = Color.White,
+                                    color = ScoutColors.OnForestPrimary,
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -626,10 +780,12 @@ fun JobsScreen(
             items(filtered, key = { it.id }, contentType = { "job_card" }) { job ->
                 JobCard(
                     job = job,
+                    processItem = processItemsByJobId[job.id],
                     onOpen = {
                         onOpenJob(job.id)
                         detailJobId = job.id
                     },
+                    onOpenProcessDetail = { onOpenProcessDetail(job.id) },
                     onToggleFavorite = { onToggleFavorite(job.id) },
                     onHide = { onHideJob(job.id) }
                 )
@@ -661,7 +817,9 @@ private fun formatJobsCountHeader(total: Int, freshToday: Int): String {
 @Composable
 private fun JobCard(
     job: JobListingEntity,
+    processItem: ProcessItem?,
     onOpen: () -> Unit,
+    onOpenProcessDetail: () -> Unit,
     onToggleFavorite: () -> Unit,
     onHide: () -> Unit
 ) {
@@ -679,7 +837,6 @@ private fun JobCard(
             }.orEmpty()
         }
     }
-    val appStatus = remember(job.applicationStatus) { ApplicationStatus.fromId(job.applicationStatus) }
 
     // Deduplicate "Přímý zaměstnavatel" -> "Přímo od firmy" and exclude tags already shown as top badges
     val relevanceReasons = remember(job.scoreReasons, job.hasHomeOffice, job.isDirectEmployer, salaryLabel, isFresh) {
@@ -734,41 +891,55 @@ private fun JobCard(
                         color = ScoutColors.InkMuted
                     )
                 }
+                val inProcess = processItem != null || job.isFavorite
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
-                        imageVector = if (job.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (job.isFavorite) "Odebrat z oblíbených" else "Přidat do oblíbených",
-                        tint = if (job.isFavorite) ScoutColors.ForestPrimary else ScoutColors.InkMuted
+                        imageVector = if (inProcess) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (inProcess) "V procesu" else "Zajímá mě",
+                        tint = if (inProcess) ScoutColors.ForestPrimary else ScoutColors.InkMuted
                     )
                 }
             }
 
-            // At most 3 high-signal badges: Nové dnes, Home office, Mzda (or status / Přímo od firmy if room)
             val badges = buildList {
                 if (isFresh) {
-                    add(Triple("Nové dnes", Color(0xFFECFDF5), Pair(Color(0xFF065F46), Color(0xFFA7F3D0))))
+                    add(Triple("Nové dnes", ScoutColors.FreshBg, Pair(ScoutColors.FreshInk, ScoutColors.FreshBorder)))
                 }
                 if (job.hasHomeOffice) {
-                    add(Triple("Home office", ScoutColors.ForestLight, Pair(ScoutColors.ForestDark, Color(0xFFC7E6D8))))
+                    add(Triple("Home office", ScoutColors.ForestLight, Pair(ScoutColors.ForestDark, ScoutColors.ForestBorder)))
                 }
                 if (salaryLabel.isNotBlank()) {
                     add(Triple(salaryLabel, ScoutColors.SalaryBg, Pair(ScoutColors.SalaryInk, ScoutColors.SalaryBorder)))
                 }
-                if (size < 3 && appStatus != ApplicationStatus.NEW) {
-                    val colors = applicationStatusBadgeColors(appStatus)
-                    add(Triple(appStatus.labelCz, colors.first, Pair(colors.second, colors.third)))
-                }
                 if (size < 3 && job.isDirectEmployer) {
-                    add(Triple("Přímo od firmy", ScoutColors.ForestLight, Pair(ScoutColors.ForestDark, Color(0xFFC7E6D8))))
+                    add(Triple("Přímo od firmy", ScoutColors.ForestLight, Pair(ScoutColors.ForestDark, ScoutColors.ForestBorder)))
                 }
             }.take(3)
 
-            if (badges.isNotEmpty()) {
+            if (badges.isNotEmpty() || processItem != null) {
                 Spacer(Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (processItem != null) {
+                        val stColors = ScoutColors.stageColors(processItem.stage)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = stColors.bg,
+                            border = BorderStroke(1.dp, stColors.border),
+                            modifier = Modifier.clickable(onClick = onOpenProcessDetail)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)) {
+                                Text(
+                                    text = processItem.stageDisplayLabelCz,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = stColors.ink
+                                )
+                            }
+                        }
+                    }
                     badges.forEach { (text, bg, inkBorder) ->
                         BenefitBadge(text = text, bg = bg, ink = inkBorder.first, border = inkBorder.second)
                     }
@@ -824,14 +995,6 @@ private fun JobCard(
             }
         }
     }
-}
-
-fun applicationStatusBadgeColors(status: ApplicationStatus): Triple<Color, Color, Color> = when (status) {
-    ApplicationStatus.SAVED -> Triple(ScoutColors.ForestLight, ScoutColors.ForestDark, Color(0xFFC7E6D8))
-    ApplicationStatus.APPLIED -> Triple(Color(0xFFEEF2FF), Color(0xFF3730A3), Color(0xFFC7D2FE))
-    ApplicationStatus.INTERVIEW -> Triple(Color(0xFFFEF3C7), Color(0xFF92400E), Color(0xFFFDE68A))
-    ApplicationStatus.REJECTED -> Triple(Color(0xFFFEE2E2), Color(0xFF991B1B), Color(0xFFFECACA))
-    ApplicationStatus.NEW -> Triple(ScoutColors.PaperBg, ScoutColors.InkMuted, ScoutColors.CardBorder)
 }
 
 @Composable

@@ -67,6 +67,7 @@ import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.data.model.SearchProfile
 import cz.jobscout.app.domain.ai.NaturalLanguageProfilePreview
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
+import cz.jobscout.app.ui.theme.JobScoutSwitchDefaults
 import cz.jobscout.app.ui.theme.ScoutColors
 
 /**
@@ -100,7 +101,7 @@ fun SavedSearchesBottomSheet(
                         onDeleteSearch(target.id)
                         deleteCandidate = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.WarnInk, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.WarnInk, contentColor = ScoutColors.OnWarnInk)
                 ) {
                     Text("Smazat")
                 }
@@ -223,7 +224,7 @@ fun SavedSearchesBottomSheet(
                                             Text(
                                                 "Aktivní",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
+                                                color = ScoutColors.OnForestPrimary,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
@@ -243,7 +244,7 @@ fun SavedSearchesBottomSheet(
 
                                 Spacer(Modifier.height(8.dp))
                                 HorizontalDivider(
-                                    color = if (isActive) Color(0xFFC7E6D8) else ScoutColors.CardBorder
+                                    color = if (isActive) ScoutColors.ForestBorder else ScoutColors.CardBorder
                                 )
                                 Spacer(Modifier.height(6.dp))
 
@@ -258,10 +259,7 @@ fun SavedSearchesBottomSheet(
                                             onCheckedChange = { enabled ->
                                                 onToggleBackgroundCheck(profile.id, enabled)
                                             },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = Color.White,
-                                                checkedTrackColor = ScoutColors.ForestPrimary
-                                            )
+                                            colors = JobScoutSwitchDefaults.colors()
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(

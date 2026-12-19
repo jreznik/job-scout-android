@@ -50,6 +50,7 @@ import cz.jobscout.app.data.model.JobField
 import cz.jobscout.app.data.model.PostingLanguage
 import cz.jobscout.app.data.model.ShiftPreference
 import cz.jobscout.app.domain.filter.CzechCities
+import cz.jobscout.app.ui.theme.JobScoutSwitchDefaults
 import cz.jobscout.app.ui.theme.ScoutColors
 import java.util.Locale
 
@@ -129,7 +130,7 @@ fun EditorSwitchRow(title: String, subtitle: String? = null, checked: Boolean, o
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ScoutColors.ForestPrimary)
+            colors = JobScoutSwitchDefaults.colors()
         )
     }
 }

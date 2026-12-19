@@ -42,6 +42,7 @@ import cz.jobscout.app.data.model.FilterConfig
 import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
 import cz.jobscout.app.ui.PortalWebViewActivity
+import cz.jobscout.app.ui.theme.JobScoutSwitchDefaults
 import cz.jobscout.app.ui.theme.ScoutColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -228,10 +229,7 @@ private fun PortalRowCard(
                 Switch(
                     checked = enabled,
                     onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = ScoutColors.ForestPrimary
-                    )
+                    colors = JobScoutSwitchDefaults.colors()
                 )
             }
 

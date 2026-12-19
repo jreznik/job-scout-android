@@ -78,6 +78,7 @@ import cz.jobscout.app.domain.ai.cloud.CloudAiProvider
 import cz.jobscout.app.domain.ai.cloud.ConnectionTestResult
 import cz.jobscout.app.domain.network.DataUsageInterceptor
 import cz.jobscout.app.ui.theme.AiBadgeColors
+import cz.jobscout.app.ui.theme.JobScoutSwitchDefaults
 import cz.jobscout.app.ui.theme.ScoutColors
 import kotlinx.coroutines.launch
 
@@ -135,7 +136,7 @@ fun NaturalLanguageProfileDialog(
                     enabled = prompt.isNotBlank() && !isParsing,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ScoutColors.ForestPrimary,
-                        contentColor = Color.White
+                        contentColor = ScoutColors.OnForestPrimary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -143,7 +144,7 @@ fun NaturalLanguageProfileDialog(
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = Color.White
+                            color = ScoutColors.OnForestPrimary
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Nastavuji filtry pomocí AI…")
@@ -177,7 +178,7 @@ fun NaturalLanguageProfileDialog(
                         Text("• Výhoda: " + p.config.niceToHaveKeywords.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
                     }
                     if (p.config.dealBreakerKeywords.isNotEmpty()) {
-                        Text("• Vyloučit: " + p.config.dealBreakerKeywords.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Color(0xFFB3261E))
+                        Text("• Vyloučit: " + p.config.dealBreakerKeywords.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = ScoutColors.WarnInk)
                     }
                 }
             }
@@ -191,7 +192,7 @@ fun NaturalLanguageProfileDialog(
                 enabled = preview != null && !isParsing,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ScoutColors.ForestPrimary,
-                    contentColor = Color.White
+                    contentColor = ScoutColors.OnForestPrimary
                 )
             ) {
                 Text(confirmLabel)
@@ -363,7 +364,7 @@ fun GemmaAiAssistantCard(
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = ScoutColors.WarnBg,
-                    border = BorderStroke(1.dp, ScoutColors.WarnInk.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, ScoutColors.WarnBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -449,7 +450,7 @@ fun GemmaAiAssistantCard(
                             (downloadProgress.state == "PAUSED" && downloadProgress.variant == variant)
 
                         if (idx > 0) {
-                            HorizontalDivider(color = ScoutColors.CardBorder.copy(alpha = 0.6f))
+                            HorizontalDivider(color = ScoutColors.CardBorder)
                         }
                         Row(
                             modifier = Modifier
@@ -504,7 +505,7 @@ fun GemmaAiAssistantCard(
                                         shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = ScoutColors.ForestPrimary,
-                                            contentColor = Color.White
+                                            contentColor = ScoutColors.OnForestPrimary
                                         ),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                     ) {
@@ -544,10 +545,7 @@ fun GemmaAiAssistantCard(
                     Switch(
                         checked = appSettings.requireChargingForAi,
                         onCheckedChange = { checked -> onUpdateSettings { it.copy(requireChargingForAi = checked) } },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = ScoutColors.ForestPrimary
-                        )
+                        colors = JobScoutSwitchDefaults.colors()
                     )
                 }
 
@@ -567,10 +565,7 @@ fun GemmaAiAssistantCard(
                     Switch(
                         checked = appSettings.allowModelDownloadOnMobile,
                         onCheckedChange = { checked -> onUpdateSettings { it.copy(allowModelDownloadOnMobile = checked) } },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = ScoutColors.ForestPrimary
-                        )
+                        colors = JobScoutSwitchDefaults.colors()
                     )
                 }
             }
@@ -693,7 +688,7 @@ fun GemmaAiAssistantCard(
                             enabled = keyDraft.isNotBlank(),
                             colors = ButtonDefaults.buttonColors(containerColor = ScoutColors.ForestPrimary)
                         ) {
-                            Text("Uložit klíč", color = Color.White)
+                            Text("Uložit klíč", color = ScoutColors.OnForestPrimary)
                         }
 
                         OutlinedButton(
@@ -713,7 +708,7 @@ fun GemmaAiAssistantCard(
 
                         if (savedMask != null) {
                             TextButton(onClick = { onDeleteCloudApiKey(p) }) {
-                                Text("Smazat klíč", color = Color(0xFFB3261E))
+                                Text("Smazat klíč", color = ScoutColors.WarnInk)
                             }
                         }
                     }
@@ -729,7 +724,7 @@ fun GemmaAiAssistantCard(
                             is ConnectionTestResult.Failed -> Text(
                                 "✗ " + tr.messageCz,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFB3261E)
+                                color = ScoutColors.WarnInk
                             )
                         }
                     }
@@ -773,7 +768,7 @@ fun PendingParserFixesSectionContent(
                 Text(
                     fix.dryRunNotes + " · vzorků: " + fix.sampleCount,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (fix.dryRunValid) ScoutColors.ForestDark else Color(0xFFB3261E)
+                    color = if (fix.dryRunValid) ScoutColors.ForestDark else ScoutColors.WarnInk
                 )
                 Text(
                     AiProvenance.parserFixOrigin(fix.generatedBy),

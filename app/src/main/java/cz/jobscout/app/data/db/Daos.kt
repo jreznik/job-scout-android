@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -19,6 +20,9 @@ interface JobListingDao {
 
     @Query("SELECT * FROM job_listings WHERE isFavorite = 1 AND isHidden = 0 ORDER BY fetchedAt DESC")
     fun observeFavorites(): Flow<List<JobListingEntity>>
+
+    @Query("SELECT j.* FROM job_listings j INNER JOIN job_applications a ON j.id = a.jobId WHERE j.isHidden = 0")
+    fun observeProcessJobs(): Flow<List<JobListingEntity>>
 
     @Query("SELECT * FROM job_listings WHERE isFavorite = 1 AND isHidden = 0 ORDER BY fetchedAt DESC")
     suspend fun getFavoritesSync(): List<JobListingEntity>
@@ -184,4 +188,61 @@ interface SettingsDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entity: SettingsEntity)
+}
+
+@Dao
+interface JobApplicationDao {
+    @Query("SELECT * FROM job_applications ORDER BY updatedAtEpochMs DESC")
+    fun observeAll(): Flow<List<JobApplicationEntity>>
+
+    @Query("SELECT * FROM job_applications ORDER BY updatedAtEpochMs DESC")
+    suspend fun getAllSync(): List<JobApplicationEntity>
+
+    @Query("SELECT * FROM job_applications WHERE jobId = :jobId LIMIT 1")
+    suspend fun getByJobId(jobId: String): JobApplicationEntity?
+
+    @Query("SELECT * FROM job_applications WHERE jobId IN (:jobIds)")
+    suspend fun getByJobIds(jobIds: List<String>): List<JobApplicationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: JobApplicationEntity)
+
+    @Query("DELETE FROM job_applications WHERE jobId = :jobId")
+    suspend fun deleteByJobId(jobId: String)
+
+    @Query("DELETE FROM job_applications WHERE jobId IN (:jobIds)")
+    suspend fun deleteByJobIds(jobIds: List<String>)
+}
+
+@Dao
+interface InterviewRoundDao {
+    @Query("SELECT * FROM interview_rounds ORDER BY roundNumber ASC, id ASC")
+    fun observeAll(): Flow<List<InterviewRoundEntity>>
+
+    @Query("SELECT * FROM interview_rounds WHERE jobId = :jobId ORDER BY roundNumber ASC, id ASC")
+    fun observeForJob(jobId: String): Flow<List<InterviewRoundEntity>>
+
+    @Query("SELECT * FROM interview_rounds WHERE jobId = :jobId ORDER BY roundNumber ASC, id ASC")
+    suspend fun getForJobSync(jobId: String): List<InterviewRoundEntity>
+
+    @Query("SELECT * FROM interview_rounds WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): InterviewRoundEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: InterviewRoundEntity): Long
+
+    @Update
+    suspend fun update(entity: InterviewRoundEntity)
+
+    @Query("UPDATE interview_rounds SET jobId = :newJobId WHERE jobId IN (:oldJobIds)")
+    suspend fun reassignJobIds(oldJobIds: List<String>, newJobId: String)
+
+    @Query("DELETE FROM interview_rounds WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM interview_rounds WHERE jobId = :jobId")
+    suspend fun deleteForJob(jobId: String)
+
+    @Query("DELETE FROM interview_rounds WHERE jobId IN (:jobIds)")
+    suspend fun deleteForJobs(jobIds: List<String>)
 }

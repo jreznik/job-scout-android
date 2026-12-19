@@ -1,6 +1,7 @@
 package cz.jobscout.app.data.db
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "job_listings")
@@ -120,4 +121,33 @@ data class PendingParserFixEntity(
 data class SettingsEntity(
     @PrimaryKey val key: String,
     val value: String
+)
+
+@Entity(tableName = "job_applications")
+data class JobApplicationEntity(
+    @PrimaryKey val jobId: String,
+    val stage: String = "INTERESTED",
+    val cvSentAtEpochMs: Long? = null,
+    val startDateEpochMs: Long? = null,
+    val updatedAtEpochMs: Long = System.currentTimeMillis(),
+    val contactName: String = "",
+    val contactEmail: String = "",
+    val contactPhone: String = "",
+    val expectedSalary: String = "",
+    val notes: String = ""
+)
+
+@Entity(
+    tableName = "interview_rounds",
+    indices = [Index(value = ["jobId"])]
+)
+data class InterviewRoundEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val jobId: String,
+    val roundNumber: Int = 1,
+    val label: String = "1. kolo",
+    val scheduledAtEpochMs: Long? = null,
+    val format: String = "ONLINE",
+    val note: String = "",
+    val completed: Boolean = false
 )

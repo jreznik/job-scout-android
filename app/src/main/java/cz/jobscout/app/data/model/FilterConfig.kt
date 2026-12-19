@@ -338,7 +338,8 @@ data class AppSettings(
     val hasShownAboutOnFirstLaunch: Boolean = false,
     val hasPromptedInitialPermissions: Boolean = false,
     val lastBackgroundCheckAt: Long = 0L,
-    val lastBackgroundCheckStatus: String = ""
+    val lastBackgroundCheckStatus: String = "",
+    val themeMode: ThemeMode = ThemeMode.SYSTEM
 ) {
     /** Effective mode honoring legacy wifiOnly flag when explicitly set. */
     val effectiveNetworkMode: NetworkDataMode
@@ -370,7 +371,8 @@ data class AppSettings(
         "hasShownAboutOnFirstLaunch=$hasShownAboutOnFirstLaunch",
         "hasPromptedInitialPermissions=$hasPromptedInitialPermissions",
         "lastBackgroundCheckAt=$lastBackgroundCheckAt",
-        "lastBackgroundCheckStatus=${lastBackgroundCheckStatus.replace("\n", " ")}"
+        "lastBackgroundCheckStatus=${lastBackgroundCheckStatus.replace("\n", " ")}",
+        "themeMode=${themeMode.id}"
     ).joinToString("\n")
 
     companion object {
@@ -421,7 +423,8 @@ data class AppSettings(
                 hasShownAboutOnFirstLaunch = map["hasShownAboutOnFirstLaunch"]?.toBooleanStrictOrNull() ?: d.hasShownAboutOnFirstLaunch,
                 hasPromptedInitialPermissions = map["hasPromptedInitialPermissions"]?.toBooleanStrictOrNull() ?: d.hasPromptedInitialPermissions,
                 lastBackgroundCheckAt = map["lastBackgroundCheckAt"]?.toLongOrNull() ?: d.lastBackgroundCheckAt,
-                lastBackgroundCheckStatus = map["lastBackgroundCheckStatus"] ?: d.lastBackgroundCheckStatus
+                lastBackgroundCheckStatus = map["lastBackgroundCheckStatus"] ?: d.lastBackgroundCheckStatus,
+                themeMode = ThemeMode.fromId(map["themeMode"])
             )
         }
     }

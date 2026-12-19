@@ -43,6 +43,7 @@ import cz.jobscout.app.data.model.PortalId
 import cz.jobscout.app.data.model.SourceCooldownOption
 import cz.jobscout.app.data.model.SourceHealthState
 import cz.jobscout.app.domain.packs.DirectCompaniesPack
+import cz.jobscout.app.ui.theme.JobScoutSwitchDefaults
 import cz.jobscout.app.ui.theme.ScoutColors
 import java.time.Instant
 import java.time.ZoneId
@@ -89,7 +90,7 @@ fun SourceErrorNoticeCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = ScoutColors.WarnBg),
-        border = BorderStroke(1.dp, ScoutColors.WarnInk.copy(alpha = 0.35f))
+        border = BorderStroke(1.dp, ScoutColors.WarnBorder)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

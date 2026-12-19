@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WorkOutline
@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -48,7 +49,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cz.jobscout.app.data.model.ProfileState
 import cz.jobscout.app.ui.screens.AboutDialog
 import cz.jobscout.app.ui.screens.StartupAboutPolicy
-import cz.jobscout.app.ui.screens.FavoritesScreen
+import cz.jobscout.app.ui.screens.ProcessDetailSheet
+import cz.jobscout.app.ui.screens.ProcessScreen
+import kotlinx.coroutines.launch
 import cz.jobscout.app.ui.screens.JobsScreen
 import cz.jobscout.app.ui.screens.PortalsScreen
 import cz.jobscout.app.ui.screens.SettingsScreen
@@ -63,9 +66,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            JobScoutTheme {
-                JobScoutRoot()
-            }
+            JobScoutRoot()
         }
     }
 }
@@ -74,7 +75,10 @@ class MainActivity : ComponentActivity() {
 private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     val jobs by vm.matchingJobs.collectAsStateWithLifecycle()
     val sortOption by vm.sortOption.collectAsStateWithLifecycle()
-    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val processItems by vm.processItems.collectAsStateWithLifecycle()
+    val processItemsByJobId by vm.processItemsByJobId.collectAsStateWithLifecycle()
+    var openProcessJobId by rememberSaveable { mutableStateOf<String?>(null) }
+    val rootScope = rememberCoroutineScope()
     val portals by vm.portals.collectAsStateWithLifecycle()
     val sourceHealth by vm.sourceHealth.collectAsStateWithLifecycle()
     val problematicSources by vm.problematicSources.collectAsStateWithLifecycle()
@@ -171,15 +175,16 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
 
     val tabs = listOf(
         NavTab("Nabídky", Icons.Outlined.WorkOutline),
-        NavTab("Oblíbené", Icons.Outlined.FavoriteBorder),
-        NavTab("Portály", Icons.Outlined.Language),
+        NavTab("V procesu", Icons.Outlined.AssignmentTurnedIn),
+        NavTab("Zdroje", Icons.Outlined.Language),
         NavTab("Nastavení", Icons.Outlined.Settings)
     )
 
+    JobScoutTheme(themeMode = appSettings.themeMode) {
     val wizardToShow = wizard ?: if (firstRun && !wizardDismissedThisSession) WizardState.forNew() else null
     if ((loadedProfiles == null || loadedAppSettings == null) && wizard == null) {
         Box(modifier = Modifier.fillMaxSize().background(ScoutColors.PaperBg))
-        return
+        return@JobScoutTheme
     }
     if (wizardToShow != null) {
         SetupWizardScreen(
@@ -198,7 +203,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
             },
             onParseNaturalLanguageProfile = vm::parseNaturalLanguageProfile
         )
-        return
+        return@JobScoutTheme
     }
 
     // Auto-show AboutDialog ONLY on the very first launch after persisted settings load
@@ -226,7 +231,7 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
     }
     if (showAbout) {
         AboutDialog(
-            versionName = "0.5",
+            versionName = "0.6",
             onDismiss = {
                 manualAboutOpen = false
                 startupAboutOpen = false
@@ -275,7 +280,14 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     statusBanner = banner,
                     onDismissBanner = vm::dismissBanner,
                     onCheckNow = vm::checkNow,
-                    onToggleFavorite = vm::toggleFavorite,
+                    onToggleFavorite = { jobId ->
+                        rootScope.launch {
+                            val toggled = vm.toggleInterestFromFeed(jobId)
+                            if (!toggled) {
+                                openProcessJobId = jobId
+                            }
+                        }
+                    },
                     onHideJob = vm::hideJob,
                     onBlacklistCompany = vm::blacklistCompany,
                     onOpenJob = vm::markRead,
@@ -297,7 +309,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     onExplainJobWithAi = vm::explainJobAndHrJargon,
                     localAiDiagnostics = localAiDiagnostics,
                     onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard,
-                    onUpdateApplicationStatus = vm::updateApplicationStatus,
+                    processItemsByJobId = processItemsByJobId,
+                    onOpenProcessDetail = { openProcessJobId = it },
+                    onSuggestSynonymsWithAi = vm::suggestSearchSynonyms,
                     onFetchFullDescription = vm::fetchFullJobDescription,
                     getVerificationUrl = vm::getVerificationUrlForPortal,
                     onVerificationCompleted = vm::onPortalVerificationCompleted,
@@ -305,18 +319,9 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                     checkCompletionText = checkCompletionText,
                     nextCheckSchedule = nextCheckSchedule
                 )
-                1 -> FavoritesScreen(
-                    favorites = favorites,
-                    onToggleFavorite = vm::toggleFavorite,
-                    onUpdateNote = vm::updateNote,
-                    onHideJob = vm::hideJob,
-                    onBlacklistCompany = vm::blacklistCompany,
-                    onUpdateApplicationStatus = vm::updateApplicationStatus,
-                    onFetchFullDescription = vm::fetchFullJobDescription,
-                    activeAiResolution = activeAiResolution,
-                    onExplainJobWithAi = vm::explainJobAndHrJargon,
-                    localAiDiagnostics = localAiDiagnostics,
-                    onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard
+                1 -> ProcessScreen(
+                    items = processItems,
+                    onOpenProcessDetail = { openProcessJobId = it }
                 )
                 2 -> PortalsScreen(
                     portalStates = portals,
@@ -371,5 +376,42 @@ private fun JobScoutRoot(vm: MainViewModel = viewModel()) {
                 )
             }
         }
+    }
+
+    val activeProcessItem = openProcessJobId?.let { processItemsByJobId[it] }
+    if (activeProcessItem != null) {
+        ProcessDetailSheet(
+            item = activeProcessItem,
+            onDismiss = { openProcessJobId = null },
+            onUpdateStage = { stage -> vm.updateProcessStage(activeProcessItem.job.id, stage) },
+            onUpdateCvSentDate = { ms -> vm.updateCvSentDate(activeProcessItem.job.id, ms) },
+            onUpdateStartDate = { ms -> vm.updateStartDate(activeProcessItem.job.id, ms) },
+            onSaveDetails = { name, email, phone, salary, notes ->
+                vm.updateProcessDetails(activeProcessItem.job.id, name, email, phone, salary, notes)
+            },
+            onAddRound = { label, scheduledMs, format, note ->
+                vm.addInterviewRound(activeProcessItem.job.id, label, scheduledMs, format, note)
+            },
+            onToggleRoundCompleted = vm::toggleInterviewRoundCompleted,
+            onDeleteRound = vm::deleteInterviewRound,
+            onRemoveFromProcess = { vm.removeFromProcess(activeProcessItem.job.id) },
+            onOpenInApp = { url, title ->
+                vm.markRead(activeProcessItem.job.id)
+                context.startActivity(
+                    PortalWebViewActivity.createIntent(context = context, url = url, title = title)
+                )
+            },
+            onOpenInChrome = { url ->
+                vm.markRead(activeProcessItem.job.id)
+                ExternalBrowserHelper.openInChrome(context, url)
+            },
+            onShare = { ExternalBrowserHelper.shareJob(context, activeProcessItem.job) },
+            onFetchFullDescription = vm::fetchFullJobDescription,
+            activeAiResolution = activeAiResolution,
+            onExplainJobWithAi = vm::explainJobAndHrJargon,
+            localAiDiagnostics = localAiDiagnostics,
+            onResetLocalGemmaCrashGuard = vm::resetLocalGemmaCrashGuard
+        )
+    }
     }
 }

@@ -171,14 +171,14 @@ class NabidkyScreenshotTest {
                 save("04-nabidky-posunuto.png")
             }.onFailure { println("scroll: $it") }
 
-            tab("Oblíbené")
+            tab("V procesu")
             save("05-oblibene.png")
             runCatching {
                 composeRule.onAllNodes(hasScrollAction())[0].performTouchInput { swipeUp() }
                 save("06-oblibene-posunuto.png")
             }.onFailure { println("fav scroll: $it") }
 
-            tab("Portály")
+            tab("Zdroje")
             save("07-portaly.png")
             runCatching {
                 scrollTo("Další připravené portály")

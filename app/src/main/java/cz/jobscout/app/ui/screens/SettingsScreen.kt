@@ -63,6 +63,7 @@ import cz.jobscout.app.data.db.PendingParserFixEntity
 import cz.jobscout.app.data.db.SourceHealthEntity
 import cz.jobscout.app.data.model.AiCoreStatus
 import cz.jobscout.app.data.model.AppSettings
+import cz.jobscout.app.data.model.ThemeMode
 import cz.jobscout.app.data.model.GemmaModelVariant
 import cz.jobscout.app.data.model.NetworkDataMode
 import cz.jobscout.app.data.model.NotificationMode
@@ -79,6 +80,7 @@ import cz.jobscout.app.domain.background.NextCheckFormatter
 import cz.jobscout.app.domain.background.NextCheckSchedule
 import cz.jobscout.app.domain.background.OemBackgroundGuide
 import cz.jobscout.app.domain.background.OemVendor
+import cz.jobscout.app.ui.theme.JobScoutSwitchDefaults
 import cz.jobscout.app.ui.theme.ScoutColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -155,6 +157,38 @@ fun SettingsScreen(
             Text("Nastavení", style = MaterialTheme.typography.headlineMedium)
         }
 
+        // 0. VZHLED
+        item {
+            SettingsSectionHeader("Vzhled")
+            Spacer(Modifier.height(6.dp))
+            SettingsGroupCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Barevný režim aplikace",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        "Přepni mezi světlým, tmavým nebo automatickým vzhledem podle nastavení telefonu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ScoutColors.InkMuted
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = appSettings.themeMode == mode,
+                                onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
+                                label = { Text(mode.labelCz) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ScoutColors.ForestLight,
+                                    selectedLabelColor = ScoutColors.ForestDark
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. UPOZORNĚNÍ
         item {
             SettingsSectionHeader("Upozornění")
@@ -164,7 +198,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = onRequestNotificationPermission,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, if (notificationsAllowed) ScoutColors.ForestPrimary else Color(0xFFB3261E)),
+                        border = BorderStroke(1.dp, if (notificationsAllowed) ScoutColors.ForestPrimary else ScoutColors.WarnInk),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (notificationsAllowed) ScoutColors.ForestLight else Color.Transparent
                         )
@@ -173,12 +207,12 @@ fun SettingsScreen(
                             Icons.Outlined.NotificationsActive,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E)
+                            tint = if (notificationsAllowed) ScoutColors.ForestDark else ScoutColors.WarnInk
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (notificationsAllowed) "Notifikace povoleny ✓" else "Povolit notifikace v Androidu",
-                            color = if (notificationsAllowed) ScoutColors.ForestDark else Color(0xFFB3261E),
+                            color = if (notificationsAllowed) ScoutColors.ForestDark else ScoutColors.WarnInk,
                             fontWeight = if (notificationsAllowed) FontWeight.SemiBold else FontWeight.Normal
                         )
                     }
@@ -186,7 +220,7 @@ fun SettingsScreen(
                         Text(
                             "Bez povolení ti nepřijdou upozornění na nové nabídky.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB3261E)
+                            color = ScoutColors.WarnInk
                         )
                     }
 
@@ -329,7 +363,7 @@ fun SettingsScreen(
                             text = if (effectiveBgHealth.isHealthy) "Kontroly běží spolehlivě" else "Android kontroly omezuje",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (effectiveBgHealth.isHealthy) ScoutColors.ForestPrimary else Color(0xFFB3261E)
+                            color = if (effectiveBgHealth.isHealthy) ScoutColors.ForestPrimary else ScoutColors.WarnInk
                         )
                         Text(
                             text = "Poslední kontrola na pozadí: $lastRunFormatted",
@@ -451,7 +485,7 @@ fun SettingsScreen(
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = ScoutColors.ForestLight,
-                            border = BorderStroke(1.dp, Color(0xFFC7E6D8)),
+                            border = BorderStroke(1.dp, ScoutColors.ForestBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -650,10 +684,7 @@ private fun SettingsToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = ScoutColors.ForestPrimary
-            )
+            colors = JobScoutSwitchDefaults.colors()
         )
     }
 }
