@@ -472,13 +472,24 @@ fun JobDetailSheet(
                             color = if (jargon.engine.isModel) AiBadgeColors.Ink else ScoutColors.InkMuted
                         )
                         if (jargon.summaryCz.isNotBlank()) {
-                            Text(jargon.summaryCz, style = MaterialTheme.typography.bodyMedium)
+                            Text(jargon.summaryCz, style = MaterialTheme.typography.bodyMedium, color = ScoutColors.InkPrimary)
                         }
-                        jargon.translations.forEach { tr ->
-                            Text("• " + tr.phrase + ": " + tr.plainCzechMeaning, style = MaterialTheme.typography.bodySmall)
+                        if (jargon.translations.isNotEmpty()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text("Co tím myslí", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ScoutColors.InkMuted)
+                            jargon.translations.forEach { tr ->
+                                Column(modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
+                                    Text("„" + tr.phrase + "“", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ScoutColors.InkPrimary)
+                                    Text("→ " + tr.plainCzechMeaning, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkPrimary)
+                                }
+                            }
                         }
-                        jargon.unclearCriteriaNotes.forEach { note ->
-                            Text("• " + note, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkMuted)
+                        if (jargon.unclearCriteriaNotes.isNotEmpty()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text("Na co se zeptat", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = ScoutColors.InkMuted)
+                            jargon.unclearCriteriaNotes.forEach { note ->
+                                Text("• " + note, style = MaterialTheme.typography.bodySmall, color = ScoutColors.InkPrimary, modifier = Modifier.padding(start = 4.dp))
+                            }
                         }
                         if (activeAiResolution.ready && onExplainJobWithAi != null && !jargon.engine.isModel) {
                             OutlinedButton(

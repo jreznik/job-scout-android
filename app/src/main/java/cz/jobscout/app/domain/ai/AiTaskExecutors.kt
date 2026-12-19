@@ -180,10 +180,11 @@ object AiTaskExecutors {
 
         val systemPrompt = "Jsi upřímný český překladač pracovních inzerátů a HR newspeaku. " +
             "Vrať POUZE JSON objekt: {" +
-            "\"summaryCz\":\"stručné věcné shrnutí pozice, plusů a případných rizik v češtině (2–3 věty)\"," +
-            "\"translations\":[{\"phrase\":\"fráze z inzerátu\",\"meaning\":\"co to reálně znamená česky\"}]," +
-            "\"unclearCriteria\":[\"co v inzerátu chybí nebo na co se zeptat na pohovoru\"]" +
-            "}. Nepiš nic mimo JSON.\n" + AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
+            "\"summaryCz\":\"stručné věcné shrnutí pozice, plusů a rizik česky (max 2–3 krátké věty)\"," +
+            "\"translations\":[{\"phrase\":\"krátká HR fráze z inzerátu (max 6 slov)\",\"meaning\":\"co to reálně znamená, jedna krátká věta\"}]," +
+            "\"unclearCriteria\":[\"krátká otázka na pohovor nebo co chybí\"]" +
+            "}. translations max 5 položek, jen skutečný HR žargon (ne výčet technologií). unclearCriteria max 3 krátké body. " +
+            "Buď stručný, odpověď musí být kompletní a platný JSON. Nepiš nic mimo JSON.\n" + AiPromptGuard.UNTRUSTED_DATA_RULE_CZ
 
         val bodyText = job.fullDescription.ifBlank { job.snippet }
         val listingPayload = buildString {
@@ -198,7 +199,7 @@ object AiTaskExecutors {
 
         val userPrompt = AiPromptGuard.wrapUntrusted("job_listing", listingPayload, 2600)
 
-        val res = router.complete(systemPrompt, userPrompt, maxTokens = 512, budget = null)
+        val res = router.complete(systemPrompt, userPrompt, maxTokens = 1024, budget = null)
         if (res is AiCompletionResult.Failure) {
             return rulesFallback.copy(
                 statusNoteCz = SecretRedactor.redact(
@@ -241,7 +242,31 @@ object AiTaskExecutors {
             }
         }
 
-        val plainText = AiPromptGuard.sanitizeAiText(AiJsonHelper.stripMarkdownFences(success.text), 1200)
+        val stripped = AiJsonHelper.stripMarkdownFences(success.text)
+        if (AiJsonHelper.looksLikeJson(stripped)) {
+            val partial = AiJsonHelper.recoverPartialHrJargon(stripped)
+            val summary = AiPromptGuard.sanitizeAiText(partial.summary, 900)
+            val translations = partial.translations.mapNotNull { (ph, me) ->
+                val phrase = AiPromptGuard.sanitizeAiText(ph, 120)
+                val meaning = AiPromptGuard.sanitizeAiText(me, 220)
+                if (phrase.isNotBlank() && meaning.isNotBlank()) HrJargonTranslation(phrase, meaning) else null
+            }
+            val unclear = partial.unclear.map { AiPromptGuard.sanitizeAiText(it, 200) }.filter { it.isNotBlank() }
+            if (summary.isNotBlank() || translations.isNotEmpty() || unclear.isNotEmpty()) {
+                return HrJargonReport(
+                    translations = if (translations.isNotEmpty()) translations.take(8) else rulesFallback.translations,
+                    unclearCriteriaNotes = if (unclear.isNotEmpty()) unclear.take(6) else rulesFallback.unclearCriteriaNotes,
+                    engine = success.engine,
+                    modelId = success.modelId,
+                    summaryCz = summary,
+                    statusNoteCz = ""
+                )
+            }
+            return rulesFallback.copy(
+                statusNoteCz = "Model " + success.engine.shortLabel + " vrátil neúplnou odpověď — zobrazuji pravidlový přehled."
+            )
+        }
+        val plainText = AiPromptGuard.sanitizeAiText(stripped, 1200)
         val looksLikeBrokenEmptyJson = plainText == "{}" || plainText == "[]" || plainText.length < 15
         if (!looksLikeBrokenEmptyJson) {
             return HrJargonReport(
@@ -460,6 +485,101 @@ internal object AiJsonHelper {
     }
 
     fun stripMarkdownFences(raw: String): String = stripCodeFence(raw)
+
+    data class PartialHrJargon(
+        val summary: String,
+        val translations: List<Pair<String, String>>,
+        val unclear: List<String>
+    )
+
+    fun looksLikeJson(text: String): Boolean {
+        val t = text.trimStart()
+        return t.startsWith("{") || t.startsWith("[") ||
+            text.contains("\"summaryCz\"") || text.contains("\"translations\"") || text.contains("\"unclearCriteria\"")
+    }
+
+    /** Reads a JSON string literal starting at the opening quote; returns null if unterminated. */
+    private fun readJsonString(text: String, openQuote: Int): Pair<String, Int>? {
+        val sb = StringBuilder()
+        var i = openQuote + 1
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                c == '\\' && i + 1 < text.length -> {
+                    val n = text[i + 1]
+                    when (n) {
+                        'n' -> sb.append('\n')
+                        't' -> sb.append('\t')
+                        'r' -> {}
+                        'u' -> {
+                            if (i + 5 < text.length) {
+                                text.substring(i + 2, i + 6).toIntOrNull(16)?.let { sb.append(it.toChar()) }
+                                i += 4
+                            }
+                        }
+                        else -> sb.append(n)
+                    }
+                    i += 2
+                }
+                c == '"' -> return sb.toString() to i + 1
+                else -> { sb.append(c); i++ }
+            }
+        }
+        return null
+    }
+
+    private fun stringValueAfterKey(text: String, key: String, from: Int = 0): Pair<String, Int>? {
+        val k = text.indexOf("\"" + key + "\"", from)
+        if (k < 0) return null
+        val colon = text.indexOf(':', k + key.length + 2)
+        if (colon < 0) return null
+        var q = colon + 1
+        while (q < text.length && text[q].isWhitespace()) q++
+        if (q >= text.length || text[q] != '"') return null
+        return readJsonString(text, q)
+    }
+
+    /** Recovers complete fields from truncated / malformed HR jargon JSON. */
+    fun recoverPartialHrJargon(text: String): PartialHrJargon {
+        val summary = stringValueAfterKey(text, "summaryCz")?.first.orEmpty().trim()
+
+        val translations = mutableListOf<Pair<String, String>>()
+        val tKey = text.indexOf("\"translations\"")
+        val uKey = text.indexOf("\"unclearCriteria\"")
+        if (tKey >= 0) {
+            val end = if (uKey > tKey) uKey else text.length
+            val section = text.substring(tKey, end)
+            var pos = 0
+            while (true) {
+                val ph = stringValueAfterKey(section, "phrase", pos) ?: break
+                val me = stringValueAfterKey(section, "meaning", ph.second) ?: break
+                val nextPhrase = section.indexOf("\"phrase\"", ph.second)
+                if (nextPhrase in 0 until me.second && section.indexOf("\"meaning\"", ph.second) > nextPhrase) {
+                    pos = nextPhrase; continue
+                }
+                translations += ph.first.trim() to me.first.trim()
+                pos = me.second
+            }
+        }
+
+        val unclear = mutableListOf<String>()
+        if (uKey >= 0) {
+            val open = text.indexOf('[', uKey)
+            if (open >= 0) {
+                var i = open + 1
+                while (i < text.length) {
+                    val c = text[i]
+                    if (c == ']') break
+                    if (c == '"') {
+                        val r = readJsonString(text, i) ?: break
+                        unclear += r.first.trim()
+                        i = r.second
+                    } else i++
+                }
+            }
+        }
+        return PartialHrJargon(summary, translations, unclear.filter { it.isNotBlank() })
+    }
 
     private fun stripCodeFence(raw: String): String {
         val t = raw.trim()

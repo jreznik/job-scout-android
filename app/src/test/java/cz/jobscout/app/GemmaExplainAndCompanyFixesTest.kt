@@ -165,6 +165,49 @@ class GemmaExplainAndCompanyFixesTest {
         assertEquals("", r2.statusNoteCz)
     }
 
+    private fun gemmaRouterReturning(text: String): AiInferenceRouter = routerWith(
+        settings = AppSettings(aiProviderType = AiProviderType.LOCAL_GEMMA, requireChargingForAi = false),
+        gemma = FakeBackend(AiEngine.GEMMA_E2B, "Gemma 4 E2B", true, AiCompletionResult.Success(text, AiEngine.GEMMA_E2B, "Gemma 4 E2B", 30L)),
+        isCharging = true
+    )
+
+    @Test
+    fun explainJob_recoversTruncatedGemmaJsonWithoutLeakingRawJson() = runBlocking {
+        val truncated = "{\n\"summaryCz\": \"Hledáme Senior .NET Developera, který bude zodpovědný za modernizaci a automatizaci Notina finančních systémů. Nabízí se rozvoj a flexibilní pracovní podmínky.\",\n" +
+            "\"translations\": [\n{\n\"phrase\": \"Senior .NET Developera\",\n\"meaning\": \"Senior vývojář s pokročilými znalostmi jazyka .NET\"\n},\n" +
+            "{\n\"phrase\": \"refaktoring legacy logiky\",\n\"meaning\": \"přepis starého \\\"zděděného\\\" kódu\"\n},\n" +
+            "{\n\"phrase\": \"Tech Stack: .NET 10, MS SQL, Kafka\",\n\"meaning\": \"Technologický stack zahrnující .NET, DevOps nástroje (CI/"
+        val r = AiTaskExecutors.explainJobAndHrJargon(sampleJob(), gemmaRouterReturning(truncated))
+        assertEquals(AiEngine.GEMMA_E2B, r.engine)
+        assertTrue(r.summaryCz.startsWith("Hledáme Senior .NET Developera"))
+        assertFalse(r.summaryCz.contains("{"))
+        assertFalse(r.summaryCz.contains("summaryCz"))
+        assertFalse(r.summaryCz.contains("translations"))
+        assertEquals(2, r.translations.size)
+        assertEquals("Senior .NET Developera", r.translations[0].phrase)
+        assertEquals("přepis starého \"zděděného\" kódu", r.translations[1].plainCzechMeaning)
+        assertEquals("", r.statusNoteCz)
+    }
+
+    @Test
+    fun explainJob_parsesCompleteJsonWithUnclearCriteria() = runBlocking {
+        val json = """{"summaryCz":"Stabilní role.","translations":[{"phrase":"mladý kolektiv","meaning":"spíše mladší tým"}],"unclearCriteria":["Kolik dní home office?","Jaký je bonus?"]}"""
+        val r = AiTaskExecutors.explainJobAndHrJargon(sampleJob(), gemmaRouterReturning(json))
+        assertEquals("Stabilní role.", r.summaryCz)
+        assertEquals(1, r.translations.size)
+        assertEquals(listOf("Kolik dní home office?", "Jaký je bonus?"), r.unclearCriteriaNotes)
+    }
+
+    @Test
+    fun explainJob_unrecoverableBrokenJsonFallsBackToRulesWithoutRawJson() = runBlocking {
+        val broken = "{\n\"summaryCz\": \"Tohle je useknut"
+        val r = AiTaskExecutors.explainJobAndHrJargon(sampleJob(), gemmaRouterReturning(broken))
+        assertEquals(AiEngine.RULES, r.engine)
+        assertFalse(r.summaryCz.contains("{"))
+        assertFalse(r.summaryCz.contains("summaryCz"))
+        assertTrue(r.statusNoteCz.contains("neúplnou"))
+    }
+
     @Test
     fun jobsCzParser_extractsCompanyLocationAndSalaryFromLabeledSnippetWithNarrowSpaces() {
         val nbsp = "\u202F"

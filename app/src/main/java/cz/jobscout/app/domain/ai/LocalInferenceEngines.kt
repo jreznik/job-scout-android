@@ -915,7 +915,7 @@ class LiteRtLmInferenceEngine(
             val config = EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backend,
-                maxNumTokens = 2048,
+                maxNumTokens = 4096,
                 cacheDir = dir?.absolutePath
             )
             val candidate = Engine(config)
